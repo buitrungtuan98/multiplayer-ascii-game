@@ -11,7 +11,8 @@ export class ZombieGameEngine implements IGameEngine<ZombieGameState, ZombieInpu
      this.tempVec = Vector2Pool.acquire();
   }
 
-  public initialize(config: GameRoomConfig): ZombieGameState {
+  // config is unused today — seed/balance wiring into engines is ROADMAP 1.1 (F-32/F-33)
+  public initialize(_config: GameRoomConfig): ZombieGameState {
     return {
       status: 'WAITING',
       heroes: [],

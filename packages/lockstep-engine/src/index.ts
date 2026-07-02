@@ -47,7 +47,7 @@ export class JitterBuffer<T> {
     this.queue.sort((a, b) => a.tick - b.tick);
   }
 
-  public getLerpTargets(currentClientTick: number): { from: T, to: T, ratio: number } | null {
+  public getLerpTargets(_currentClientTick: number): { from: T, to: T, ratio: number } | null {
     // Trả về state của 2 tick bao quanh currentClientTick để thực hiện nội suy
     if (this.queue.length < 2) return null;
 

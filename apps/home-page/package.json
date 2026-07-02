@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "echo 'skipping next lint for now'"
+    "lint": "next lint"
   },
   "dependencies": {
     "@ascii-game/ui-ascii": "workspace:^",
@@ -17,9 +17,15 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.2",
-    "@types/node": "26.0.1",
+    "@types/node": "^20.11.0",
     "autoprefixer": "^10.5.2",
     "postcss": "^8.5.16",
-    "tailwindcss": "^4.3.2"
+    "tailwindcss": "^4.3.2",
+    "eslint": "^8.57.0",
+    "eslint-config-next": "14.2.3",
+    "typescript": "^5.4.0",
+    "@types/react": "^18.2.0",
+    "@types/react-dom": "^18.2.0",
+    "@ascii-game/eslint-config": "workspace:*"
   }
 }

@@ -1,4 +1,4 @@
-import { IGameEngine, GameRoomConfig, PlayerMetadata, ScGameState, ScInput, ScEntity } from "@ascii-game/shared-types";
+import { IGameEngine, GameRoomConfig, PlayerMetadata, ScGameState, ScInput } from "@ascii-game/shared-types";
 import { PRNG, FixedPoint } from "@ascii-game/core-math";
 
 export class ScGameEngine implements IGameEngine<ScGameState, ScInput> {

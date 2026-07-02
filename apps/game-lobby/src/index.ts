@@ -53,7 +53,7 @@ async function getPublicRooms(gameId: string) {
   return rooms;
 }
 
-const server = serve({
+const server = serve<{ gameId: string | null }>({
   port: PORT,
   fetch(req, server) {
     const url = new URL(req.url);

@@ -4,10 +4,19 @@
   "description": "Engine Game RTS Age of Empires (15Hz Lockstep)",
   "main": "src/index.ts",
   "scripts": {
-    "lint": "eslint src/"
+    "lint": "eslint src/",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
   },
   "dependencies": {
     "@ascii-game/shared-types": "workspace:*",
     "@ascii-game/core-math": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "@ascii-game/typescript-config": "workspace:*",
+    "@types/bun": "latest",
+    "eslint": "^8.57.0",
+    "@ascii-game/eslint-config": "workspace:*"
   }
 }

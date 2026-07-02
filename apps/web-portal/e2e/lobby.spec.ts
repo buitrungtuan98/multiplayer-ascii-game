@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Lobby User Journey', () => {
+// QUARANTINED (F-23): asserts English strings and a name-input placeholder that the
+// real (Vietnamese) UI never renders, so it fails whenever it runs. CI does not run
+// Playwright until this is rewritten against data-testid selectors — ROADMAP 1.8.
+test.describe.skip('Lobby User Journey', () => {
   test('should navigate to home and list games', async ({ page }) => {
     // Web-portal is normally served behind Nginx, but locally runs on 3001
     await page.goto('/');

@@ -5,7 +5,8 @@
   "description": "Worker chạy Lockstep 30Hz cho Game Zombie",
   "main": "src/index.ts",
   "scripts": {
-    "dev": "bun --watch src/index.ts"
+    "dev": "bun --watch src/index.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@ascii-game/shared-types": "workspace:*",
@@ -13,5 +14,10 @@
     "@ascii-game/game-logic-zombie": "workspace:*",
     "@ascii-game/core-socket": "workspace:*",
     "ioredis": "^5.3.2"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.4.0",
+    "@ascii-game/typescript-config": "workspace:*"
   }
 }

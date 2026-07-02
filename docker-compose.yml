@@ -48,6 +48,8 @@ services:
       - game-worker-4
 
   home-app:
+    # NOTE: this Next.js image has no build definition yet — `docker compose up` requires
+    # it to be built/tagged out of band. Fixing this is deploy hardening (ROADMAP 1.8).
     image: ascii-game-home:latest
     container_name: ascii-home
     cpuset: "1"
@@ -55,8 +57,14 @@ services:
     networks:
       - game-internal-net
 
+  # All four workers share ONE image (built from the root Dockerfile); each service
+  # runs a different game via `command` (F-28: they previously ran identical code).
   game-worker-1:
     image: ascii-game-server:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["bun", "run", "apps/game-servers/game-uno/src/index.ts"]
     container_name: ascii-game-worker-1
     cpuset: "2"
     restart: always
@@ -70,6 +78,10 @@ services:
 
   game-worker-2:
     image: ascii-game-server:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["bun", "run", "apps/game-servers/game-zombie/src/index.ts"]
     container_name: ascii-game-worker-2
     cpuset: "3"
     restart: always
@@ -83,6 +95,10 @@ services:
 
   game-worker-3:
     image: ascii-game-server:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["bun", "run", "apps/game-servers/game-rts-aoe/src/index.ts"]
     container_name: ascii-game-worker-3
     cpuset: "2"
     restart: always
@@ -96,6 +112,10 @@ services:
 
   game-worker-4:
     image: ascii-game-server:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["bun", "run", "apps/game-servers/game-rts-sc/src/index.ts"]
     container_name: ascii-game-worker-4
     cpuset: "3"
     restart: always
@@ -115,9 +135,12 @@ services:
     command: redis-server --save "" --appendonly no
     networks:
       - game-internal-net
-  # Game Lobby Server
+  # Game Lobby Server (same image as the workers; Dockerfile default CMD is the lobby)
   game-lobby:
-    image: ascii-game-lobby:latest
+    image: ascii-game-server:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: game-lobby
     cpuset: "1"
     restart: always

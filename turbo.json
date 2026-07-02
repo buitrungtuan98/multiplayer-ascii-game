@@ -8,6 +8,13 @@
     "lint": {
       "dependsOn": ["^lint"]
     },
+    "typecheck": {
+      "dependsOn": []
+    },
+    "test": {
+      "dependsOn": [],
+      "cache": false
+    },
     "dev": {
       "cache": false,
       "persistent": true
