@@ -1,22 +1,24 @@
-# StarCraft Game Worker
+# game-server-rts-sc
 
-## 1. Tổng quan
-Máy chủ xử lý game RTS StarCraft, chạy Lockstep Loop tần số 15Hz (khoảng 66.6ms một tick). Được dùng để nhận inputs, gom thành batch và phát tín hiệu cho các client.
+**Purpose** — Bun worker for the ASCII StarCraft RTS. It runs a 15 Hz lockstep loop (`setInterval`, 66.6 ms) that batches validated inputs, advances `@ascii-game/game-logic-starcraft`, broadcasts `STATE_SYNC`, and snapshots state to Redis every 15 ticks via `@ascii-game/core-socket`.
 
-## 2. Kiểu dữ liệu đặc thù
-Mọi kiểu dữ liệu đều phụ thuộc từ `packages/shared-types`. Không định nghĩa kiểu dữ liệu độc lập.
+**Status** — **Broken.** The worker references `PrometheusExporter` without importing it (defined in `src/telemetry.ts`, never imported), so every WS open/close and `/metrics` request throws `ReferenceError` ([review F-01](../../../docs/ARCHITECTURE_REVIEW.md); fix tracked as ROADMAP P0.1). Also: `src/consensus.ts` is dead, unwired code ([F-06](../../../docs/ARCHITECTURE_REVIEW.md)) and Redis snapshots are never reloaded after a restart ([F-09](../../../docs/ARCHITECTURE_REVIEW.md)).
 
-## 3. Tham số nghiệp vụ (Business Parameters)
-- Chạy trên Worker Port 8084.
-- Tick rate 15Hz.
+**Public API / Endpoints**
 
-## 4. Hướng dẫn Kiểm thử cục bộ (Testing Guide)
-Chạy server một cách độc lập:
-```bash
-cd apps/game-servers/game-rts-sc
-bun run src/index.ts
+- `WS /ws-connect?room=&player=` — join a room; server broadcasts `STATE_SYNC` per tick.
+- `GET /metrics` — Prometheus text format (currently broken, F-01).
+
+Listens on port from `WORKER_PORT` env; see the [service table](../../../README.md#services-and-ports). Requires `REDIS_URL`.
+
+**Usage**
+
+```sh
+bun run dev   # from apps/game-servers/game-rts-sc
 ```
-*(Yêu cầu có sẵn Redis)*
 
-## 5. Nhật ký thay đổi (Change Log)
-- Bổ sung Worker mới (Worker 4) phục vụ xử lý Lockstep 15Hz cho StarCraft.
+**Scripts**
+
+- `dev` — `bun --watch src/index.ts`
+
+**Links** — [root README](../../../README.md) · [ARCHITECTURE.md](../../../ARCHITECTURE.md) · [review findings](../../../docs/ARCHITECTURE_REVIEW.md) · `@ascii-game/core-socket` · `@ascii-game/game-logic-starcraft`

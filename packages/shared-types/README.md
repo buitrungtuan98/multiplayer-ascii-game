@@ -1,20 +1,32 @@
-# Shared Types (Single Source of Truth)
+# @ascii-game/shared-types
 
-## 1. Tổng quan
-Đóng vai trò là Nguồn Chân Lý Duy Nhất (Single Source of Truth) cho toàn bộ cấu trúc dữ liệu, các Interface trao đổi mạng và State Schema của tất cả trò chơi trong vũ trụ ASCII.
+**Purpose** — Single source of truth for every type that crosses the network or a package boundary: room/lobby metadata, the `IGameEngine` contract, and per-game state/input types (standards §4). It has zero runtime dependencies; all apps and packages import shared types from here instead of redeclaring them.
 
-## 2. Kiểu dữ liệu đặc thù
-Tất cả các Types của hệ thống: `RoomMetadata`, `IGameEngine`, `ScGameState`, `AoeGameState`, `ZombieGameState`, `MoveCommandPayload`, `ChecksumPayload`, `CatchupPayload`.
+**Status** — Implemented. Core room/engine/game types are the workspace-wide SSOT. Exception: `ChecksumPayload`, `DesyncWarningPayload`, `ReconnectRequestPayload`, and `CatchupPayload` are defined but no runtime code emits or consumes them yet — Planned (ROADMAP P2.3).
 
-## 3. Tham số nghiệp vụ
-- Khống chế không dùng Float trong mọi state định nghĩa ở đây.
+**Public API / Endpoints**
 
-## 4. Hướng dẫn Kiểm thử cục bộ
-Chỉ xuất các interface, không chứa logic, nên test bằng cách kiểm tra type check:
-```bash
-pnpm tsc --noEmit
+- `GameRoomConfig`, `PlayerMetadata`, `RoomMetadata`, `RoomVisibility`, `RoomStatus` — room and player metadata.
+- `CreateRoomPayload`, `CreateRoomResponse` — lobby room-creation contract.
+- `IGameEngine<TState, TInput>` — the interface every `game-logic-*` engine implements.
+- Per-game state/input types re-exported from `src/uno.ts`, `src/zombie.ts`, `src/aoe.ts`, `src/starcraft.ts` (e.g. `UnoGameState`, `ZombieInput`, `AoeEntity`, `ScGameState`).
+- Desync/reconnect payload types (`ChecksumPayload`, `DesyncWarningPayload`, `ReconnectRequestPayload`, `CatchupPayload`) — declared only, not yet wired (Planned, ROADMAP P2.3).
+
+**Usage**
+
+```ts
+import type { IGameEngine, ZombieGameState, ZombieInput } from "@ascii-game/shared-types";
+
+class ZombieEngine implements IGameEngine<ZombieGameState, ZombieInput> { /* ... */ }
 ```
 
-## 5. Nhật ký thay đổi
-- Thêm `ChecksumPayload` và `DesyncWarningPayload` cho cơ chế đồng thuận Desync.
-- Bổ sung `CatchupPayload` và `REQ_RECONNECT` cho Reconnect Protocol.
+**Scripts**
+
+- `lint` — run ESLint over `src/`.
+- No tests yet (ROADMAP P0.3).
+
+**Links**
+
+- Root [README](../../README.md) · [Services and ports](../../README.md#services-and-ports)
+- [ARCHITECTURE.md](../../ARCHITECTURE.md) §Protocol — WS message types reference this package
+- Related: [`core-math`](../core-math/README.md) · [`game-configs`](../game-configs/README.md) · `game-logic-*` packages

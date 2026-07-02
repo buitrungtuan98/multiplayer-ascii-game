@@ -1,16 +1,24 @@
-# `game-server-uno`
+# game-server-uno
 
-## Tổng quan
-Server Worker chạy chuyên biệt cho game UNO. Kết hợp thư viện `core-socket` (Lifecycle) và `game-logic-uno` (Game Engine) để nhận/gửi State qua WebSocket cho người chơi.
+**Purpose** — Bun worker for the turn-based ASCII Uno game. It delegates connection lifecycle to `@ascii-game/core-socket` and game rules to `@ascii-game/game-logic-uno`. There is no tick loop: state is updated per incoming message and re-broadcast; on first connect to a room it reloads state from Redis if a snapshot exists.
 
-## Kiểu dữ liệu đặc thù
-Không, dùng lại từ `shared-types`.
+**Status** — **Broken.** The worker references `PrometheusExporter` without importing it (it lives in `src/telemetry.ts` but is never imported), so every WS open/close and any `/metrics` request throws `ReferenceError` ([review F-01](../../../docs/ARCHITECTURE_REVIEW.md); fix tracked as ROADMAP P0.1).
 
-## Tham số nghiệp vụ
-- Khởi động mặc định ở port cấu hình qua `WORKER_PORT`.
+**Public API / Endpoints**
 
-## Hướng dẫn Kiểm thử cục bộ
-Chạy `bun dev` và kết nối WebSocket vào `WORKER_PORT`.
+- `WS /ws-connect?room=&player=` — join a room; server broadcasts `STATE_UPDATE` messages.
+- `GET /metrics` — Prometheus text format (currently broken, F-01).
 
-## Nhật ký thay đổi
-- Khởi tạo worker cơ sở cho Uno.
+Listens on port from `WORKER_PORT` env; see the [service table](../../../README.md#services-and-ports). Requires `REDIS_URL`.
+
+**Usage**
+
+```sh
+bun run dev   # from apps/game-servers/game-uno
+```
+
+**Scripts**
+
+- `dev` — `bun --watch src/index.ts`
+
+**Links** — [root README](../../../README.md) · [ARCHITECTURE.md](../../../ARCHITECTURE.md) · [review findings](../../../docs/ARCHITECTURE_REVIEW.md) · `@ascii-game/core-socket` · `@ascii-game/game-logic-uno`

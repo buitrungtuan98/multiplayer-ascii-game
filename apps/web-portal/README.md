@@ -1,22 +1,30 @@
-# Web Portal Client
+# web-portal
 
-## 1. Tổng quan
-Client ứng dụng chính xây dựng trên nền Next.js App Router. Phụ trách quản lý giao diện Lobby, khởi tạo kết nối WebSockets với các Worker Nodes, quản lý Jitter Buffer, và vẽ đồ họa game qua thẻ HTML5 Canvas (Foreground/Background).
+**Purpose** — Next.js (App Router) game client. It talks to the lobby service to list/create rooms, opens a WebSocket to the game worker for the chosen room, and renders game state to HTML5 Canvas via `@ascii-game/ascii-renderer`.
 
-## 2. Kiểu dữ liệu đặc thù
-Không có kiểu mới, mọi dữ liệu nhận về được mapping chặt chẽ qua package `shared-types`.
+**Status** — **Partial.** Pages render and the lobby flow works locally, but known client defects remain: calls to a nonexistent `renderer.clear()` ([review F-02](../../docs/ARCHITECTURE_REVIEW.md)), heartbeat `PONG` is never actually sent ([F-03](../../docs/ARCHITECTURE_REVIEW.md)), the default lobby WS URL is broken so `NEXT_PUBLIC_LOBBY_WS_URL` must be set ([F-04](../../docs/ARCHITECTURE_REVIEW.md)), and worker URLs are hardcoded `ws://localhost:<port>`, which breaks behind the gateway ([F-19](../../docs/ARCHITECTURE_REVIEW.md)). The e2e spec asserts wrong text selectors and committed `playwright-report/` artifacts exist in the tree ([F-23](../../docs/ARCHITECTURE_REVIEW.md)).
 
-## 3. Tham số nghiệp vụ
-- Render Frame Rate: 60Hz.
-- Jitter Buffer length: 3 ticks (Hấp thụ lag mạng).
-- Checksum Rate: 150 ticks.
+**Public API / Endpoints** — routes:
 
-## 4. Hướng dẫn Kiểm thử cục bộ
-Chạy ở cổng 3001 trong dev mode:
-```bash
-pnpm dev
+- `/` — portal home.
+- `/lobby/[gameId]` — room list + create-room form (lobby API/WS).
+- `/join/[roomCode]` — in-game view; connects to the game worker via `WS /ws-connect`.
+
+Dev/start bind port 3001, which is listed in the canonical [service table](../../README.md#services-and-ports). Env: `NEXT_PUBLIC_LOBBY_API_URL`, `NEXT_PUBLIC_LOBBY_WS_URL` (required — see F-04).
+
+**Usage**
+
+```sh
+pnpm dev   # from apps/web-portal
 ```
 
-## 5. Nhật ký thay đổi
-- Chuyển JSON string payload sang `ArrayBuffer` sử dụng `BinaryEncoder`.
-- Tích hợp logic Catch-up khi nhận cờ `DESYNC_DETECTED`.
+**Scripts**
+
+- `dev` — `next dev -p 3001`
+- `build` — `next build`
+- `start` — `next start -p 3001`
+- `lint` — echo stub, runs nothing (F-22)
+
+(No script runs the Playwright e2e suite; the spec in `e2e/` is currently unreliable — F-23.)
+
+**Links** — [root README](../../README.md) · [ARCHITECTURE.md](../../ARCHITECTURE.md) · [review findings](../../docs/ARCHITECTURE_REVIEW.md) · `@ascii-game/ascii-renderer` · `@ascii-game/shared-types` · `@ascii-game/ui-ascii`

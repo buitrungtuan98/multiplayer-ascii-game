@@ -1,19 +1,27 @@
-# Home Page SSG
+# home-page
 
-## 1. Tổng quan
-Ứng dụng xây dựng bằng Next.js sử dụng kiến trúc Static Site Generation (SSG). Chịu trách nhiệm render các trang Landing Page, giới thiệu và điều hướng (Discovery) cho các game với phong cách ASCII UI. Không chứa logic game phức tạp.
+**Purpose** — Next.js (App Router) landing site for the ASCII Game Universe: a terminal-styled game catalog that links each game card to the web-portal lobby, plus an about page. No game logic lives here.
 
-## 2. Kiểu dữ liệu đặc thù
-Không có.
+**Status** — **Implemented.** Routes render and navigate. Note the per-game CCU ("NODES") counters on the landing page are hardcoded decorative values, not live data ([review F-26](../../docs/ARCHITECTURE_REVIEW.md)). The `lint` script is an echo stub ([F-22](../../docs/ARCHITECTURE_REVIEW.md)).
 
-## 3. Tham số nghiệp vụ
-- Tốc độ tải trang mục tiêu TTFB < 50ms.
-- Hoàn thiện 100/100 Core Web Vitals.
+**Public API / Endpoints**
 
-## 4. Hướng dẫn Kiểm thử cục bộ
-```bash
-pnpm dev
+- `/` — game catalog landing page.
+- `/about` — about page.
+
+Serves on port from `PORT` env / Next defaults; see the [service table](../../README.md#services-and-ports).
+
+**Usage**
+
+```sh
+pnpm dev   # from apps/home-page
 ```
 
-## 5. Nhật ký thay đổi
-- Sửa lỗi định tuyến cứng localhost sang URL tương đối để hoạt động với Nginx Gateway.
+**Scripts**
+
+- `dev` — `next dev`
+- `build` — `next build`
+- `start` — `next start`
+- `lint` — echo stub, runs nothing (F-22)
+
+**Links** — [root README](../../README.md) · [ARCHITECTURE.md](../../ARCHITECTURE.md) · [review findings](../../docs/ARCHITECTURE_REVIEW.md) · `@ascii-game/ui-ascii`
