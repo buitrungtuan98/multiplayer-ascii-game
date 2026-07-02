@@ -1,20 +1,31 @@
-# `@ascii-game/game-logic-uno`
+# @ascii-game/game-logic-uno
 
-## Tổng quan
-Luật chơi bài UNO. Là Game có độ khó "Dễ" nhất trong lộ trình, chạy theo cơ chế Turn-based thay vì Real-time Lockstep (Tần số Tick = 0Hz).
+**Purpose** — Pure `IGameEngine<UnoGameState, UnoInput>` implementation of the UNO card game as a turn-based state machine. It contains no I/O or network code; the `game-uno` worker drives it. Deck construction and the Fisher–Yates shuffle are deterministic via the seeded `PRNG` from `core-math`.
 
-## Kiểu dữ liệu đặc thù
-- `UnoGameState`: Chứa bộ State Machine (Người chơi, bài trên tay, chồng bài bốc/bỏ).
-- `UnoInput`: Các Payload mạng từ Client gửi lên (`ACT_DRAW`, `ACT_DISCARD`).
+**Status** — Implemented. Nuance: join/draw/discard, turn rotation, and win detection (empty hand → `FINISHED` + `winnerId`) work, but action cards (`SKIP`, `REVERSE`, `DRAW_2`, `WILD_DRAW_4`) currently apply no special effect, discard legality (color/value match) is not validated, and an exhausted draw pile is not reshuffled. Play starts when a second player joins. Unlike the other engines, `update` deep-clones state (immutable style) instead of mutating in place.
 
-## Tham số nghiệp vụ
-- Khởi tạo sử dụng thuật toán PRNG từ `core-math` (Shuffle bộ bài đảm bảo đồng thuận).
-- Mọi logic phải tuân thủ chuẩn `IGameEngine`.
-- Game theo lượt, không có tick interval.
+**Public API / Endpoints**
 
-## Hướng dẫn Kiểm thử cục bộ
-- Tạo State giả định (Mock state), chèn các input array và gọi hàm `update` để quan sát state biến đổi. Trạng thái thuần túy không có side effect.
+- `UnoGameEngine` — the only export; implements `initialize`, `validateInput` (turn ownership + card possession), `update`, and JSON-based `serializeState`/`deserializeState`.
+- State/input types (`UnoGameState`, `UnoInput`, `UnoCard`, `CardColor`, `CardValue`) live entirely in `packages/shared-types` (`src/uno.ts`), not in this package.
 
-## Nhật ký thay đổi (Change Log)
-- Khởi tạo khung state cho game UNO.
-- Thực hiện shuffle bằng thẻ PRNG xác định.
+**Usage**
+
+```ts
+import { UnoGameEngine } from "@ascii-game/game-logic-uno";
+
+const engine = new UnoGameEngine();
+let state = engine.initialize({ roomId: "r1", gameId: "uno", maxPlayers: 4, seed: 42 });
+state = engine.update(state, [{ type: "ACT_JOIN", playerId: "p1" }], 0);
+```
+
+**Scripts**
+
+- `lint` — `eslint src/`
+- No tests yet (ROADMAP P0.3, golden-master determinism tests planned).
+
+**Links**
+
+- [Root README](../../README.md) · [ARCHITECTURE.md §6 Game engines](../../ARCHITECTURE.md)
+- Worker app: [`apps/game-servers/game-uno`](../../apps/game-servers/game-uno)
+- Types: [`packages/shared-types`](../shared-types) · Tick rate / player caps: [`packages/game-configs/src/index.ts`](../game-configs/src/index.ts) (canonical)
