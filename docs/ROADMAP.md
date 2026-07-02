@@ -13,6 +13,8 @@ Ordering principle: **make it run (Phase 0) → make it a framework, with securi
 
 ## Phase 0 — Stabilize (target: 1–2 weeks)
 
+> **Status: Implemented (2026-07-02).** All items below landed in one change set, plus two defects found during the work: the server workspaces were never pnpm workspace members (F-41) and the game client was syntactically invalid TypeScript (F-42) — see [ARCHITECTURE_REVIEW.md §7.4](./ARCHITECTURE_REVIEW.md). Verified: `typecheck` (16 workspaces) / `lint` (13) / `test` (5 suites, golden masters pinned with double-run) / `build` (4) all green; all four workers smoke-tested live over real WebSockets (join → PLAYING → inputs applied → disconnect → Redis keys GC'd); the Docker image build path validated by replaying its steps with Bun. CI green *on main* completes when this branch merges.
+
 Goal: **all four games playable end-to-end in local dev**, CI green and honest, regressions visible. These are surgical fixes to the *current* code — no framework work; anything Phase 1 will rebuild gets the minimal patch only.
 
 | # | Item | Fixes | Effort | Acceptance criterion |

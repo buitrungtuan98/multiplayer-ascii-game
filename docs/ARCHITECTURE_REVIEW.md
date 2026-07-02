@@ -174,12 +174,21 @@ A follow-up review of the same commit range (all F-01…F-26 code defects re-ver
 | **F-39** | Low | The client's rAF render-loop effect lists per-tick state in its dependency array, so the loop is torn down and re-created up to 30×/s. It should mount once and read refs. | `app/join/[roomCode]/page.tsx:168-350` (deps at `:350`) |
 | **F-40** | Low | `window.gameWs` global is the input transport; the zombie keyboard effect works only by accident of effect ordering + ref mutation. Fragile foundation for any generic client shell. | `page.tsx:34,145,365` · `:30-49` |
 
-### 7.4 Scope corrections to §3
+### 7.4 Found during Phase-0 remediation (same date)
+
+Two further defects surfaced only when the fixes above made the toolchain actually run:
+
+| ID | Sev | Finding | Evidence |
+|----|-----|---------|----------|
+| **F-41** | Critical | **The five server workspaces were never pnpm workspace members.** `pnpm-workspace.yaml` declared `apps/*`, which does not match the nested `apps/game-servers/*` directories — so `core-socket` and all four workers never had their dependencies installed, never ran under turbo, and the documented quickstart (`cd apps/game-servers/game-rts-sc && bun run src/index.ts`) failed on module resolution from any fresh clone. Fixed by adding the `apps/game-servers/*` glob (and a package.json `workspaces` field for Bun, which does not read pnpm-workspace.yaml — required for the Docker image). | `pnpm-workspace.yaml` (pre-fix) · `package.json` |
+| **F-42** | Critical | **The game client was syntactically invalid TypeScript.** `app/join/[roomCode]/page.tsx` contained eleven backslash-escaped template literals (`\`…\${…}\``) — the file could never compile, so `next build` had never succeeded for web-portal and no game was ever reachable through this page. Undetected because lint was stubbed (F-22) and no typecheck/build stage ran (F-21). Fixed by stripping the escapes; the truthful CI pipeline now guards against recurrence. | `app/join/[roomCode]/page.tsx:68,88,94,100,122,189,201,210,251,287,340` (pre-fix) |
+
+### 7.5 Scope corrections to §3
 
 - F-13: the Uno worker's `catch` **does** log (`console.error`) — the empty-catch pattern is zombie/aoe/sc (and the client page).
 - F-15: ports are duplicated in **five** places, not four (lobby map, worker defaults, docker-compose, client page, `infra/scripts/load-test.ts:7`).
 - F-20: four hardcoded seeds, not three (uno 12345, zombie 1234, sc 777, **aoe 9999**).
 
-### 7.5 Revised risk picture
+### 7.6 Revised risk picture
 
-F-27/F-28 change the §5 headline: **"player cannot complete a session" is certain today for all four games in production and for the three real-time games even in local dev** (Uno remains dev-playable once F-01/F-02 are patched). The remediation ordering stands, with Phase 0 of the rewritten [ROADMAP.md](./ROADMAP.md) absorbing the new criticals, and the structural causes (copy-paste workers, no framework layer, decorative SSOT) addressed by the foundation redesign in [FOUNDATION.md](./FOUNDATION.md).
+F-27/F-28/F-41/F-42 change the §5 headline: **before Phase 0, no game was playable through the shipped client at all** — the client never compiled (F-42), the servers were uninstallable from a fresh clone (F-41), real-time rooms deadlocked (F-27), and the deployed topology ran one game's code on four ports (F-28). The remediation ordering stands, with Phase 0 of the rewritten [ROADMAP.md](./ROADMAP.md) absorbing the new criticals, and the structural causes (copy-paste workers, no framework layer, decorative SSOT) addressed by the foundation redesign in [FOUNDATION.md](./FOUNDATION.md).

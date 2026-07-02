@@ -2,7 +2,7 @@
 
 A zero-cost, browser-based multiplayer game platform. Four games — **Uno**, **Zombie Invasion**, **Age of Empires ASCII**, and **StarCraft ASCII** — rendered entirely as ASCII art on HTML5 Canvas, driven by deterministic fixed-point game engines behind Bun WebSocket servers, coordinated through in-memory Redis, and served from a single free-tier VPS through Cloudflare Tunnel.
 
-> **Project status:** prototype under stabilization — **currently not playable end-to-end** (see below). The honest defect inventory is in [docs/ARCHITECTURE_REVIEW.md](./docs/ARCHITECTURE_REVIEW.md) (F-01…F-40); the phased remediation plan is [docs/ROADMAP.md](./docs/ROADMAP.md); the target framework (games #5+, single-player bots, generated docs) is [docs/FOUNDATION.md](./docs/FOUNDATION.md). Do not rely on undated claims elsewhere — status labels in [ARCHITECTURE.md](./ARCHITECTURE.md) are authoritative.
+> **Project status:** prototype, stabilized (ROADMAP Phase 0 complete) — all four games are playable end-to-end in local dev; the production gateway path is still broken (F-19, Phase 1). The defect inventory is in [docs/ARCHITECTURE_REVIEW.md](./docs/ARCHITECTURE_REVIEW.md) (F-01…F-42); the phased plan is [docs/ROADMAP.md](./docs/ROADMAP.md); the target framework (games #5+, single-player bots, generated docs) is [docs/FOUNDATION.md](./docs/FOUNDATION.md). Status labels in [ARCHITECTURE.md](./ARCHITECTURE.md) are authoritative.
 
 ## Architecture at a glance
 
@@ -61,7 +61,7 @@ docker compose up -d
 
 There is also `./start_app.sh`, which launches the SC worker + lobby + portal in the background with `.log`/`.pid` files.
 
-> **Known caveats:** the production WebSocket path through nginx/tunnel is broken (client hardcodes localhost; nginx proxies WS to itself — F-19), **real-time rooms deadlock in WAITING and never start even in local dev** (F-27; only Uno is dev-playable once F-01/F-02 are patched), and docker-compose runs all four workers from one nonexistent image (F-28). Fixes: ROADMAP Phase 0.
+> **Known caveat:** the production WebSocket path through nginx/tunnel is still broken (client connects to `ws://localhost:<port>`; nginx proxies WS to itself — F-19). Gameplay works in local dev; the gateway fix is ROADMAP 1.5.
 
 ## Repository map
 

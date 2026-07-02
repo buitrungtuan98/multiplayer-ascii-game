@@ -2,7 +2,7 @@
 
 **Purpose** — Bun worker for the ASCII StarCraft RTS. It runs a 15 Hz lockstep loop (`setInterval`, 66.6 ms) that batches validated inputs, advances `@ascii-game/game-logic-starcraft`, broadcasts `STATE_SYNC`, and snapshots state to Redis every 15 ticks via `@ascii-game/core-socket`.
 
-**Status** — **Broken.** The worker references `PrometheusExporter` without importing it (defined in `src/telemetry.ts`, never imported), so every WS open/close and `/metrics` request throws `ReferenceError` ([review F-01](../../../docs/ARCHITECTURE_REVIEW.md); fix tracked as ROADMAP P0.1). Also: `src/consensus.ts` is dead, unwired code ([F-06](../../../docs/ARCHITECTURE_REVIEW.md)) and Redis snapshots are never reloaded after a restart ([F-09](../../../docs/ARCHITECTURE_REVIEW.md)).
+**Status** — **Implemented.** WS lifecycle and `/metrics` work (F-01 fixed); JOIN is applied synchronously on connect so rooms actually start (F-27 fixed); leavers and their entities are removed and empty rooms garbage-collected (F-34 fixed); the dead `consensus.ts` was deleted (F-06). Redis snapshots are still write-only (F-09 — resolved as per-game persistence policy in [FOUNDATION.md §4.6](../../../docs/FOUNDATION.md)).
 
 **Public API / Endpoints**
 

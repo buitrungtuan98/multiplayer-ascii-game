@@ -40,7 +40,7 @@ Service names below match `docker-compose.yml`. Ports and per-service details: s
                               redis-state-engine (in-memory only; --save "" --appendonly no)
 ```
 
-**Status: Broken.** The compose topology and tunnel design are implemented, but two defects break it: the gateway WS path proxies to `127.0.0.1:$port` instead of the worker containers while the client hardcodes `ws://localhost:<port>` ([F-19](./docs/ARCHITECTURE_REVIEW.md)); and all four worker services run the **same** image `ascii-game-server:latest` — for which no Dockerfile exists — differing only by `WORKER_PORT`, so at most one game's code can be behind the four ports ([F-28](./docs/ARCHITECTURE_REVIEW.md)). Fixes: ROADMAP 0.5 and 1.5.
+**Status: Partial.** The compose topology and tunnel design are implemented, and since Phase 0 the four worker services build from the root `Dockerfile` (one Bun image; each service runs its game via `command` — F-28 fixed). Still **Broken** in production: the gateway WS path proxies to `127.0.0.1:$port` instead of the worker containers while the client hardcodes `ws://localhost:<port>` ([F-19](./docs/ARCHITECTURE_REVIEW.md)) — gameplay works in local dev only. Fix: ROADMAP 1.5. The `home-app` Next.js image still has no build definition (ROADMAP 1.8).
 
 **CPU pinning** (compose `cpuset`): Redis on core 0; nginx, home-app, and game-lobby on core 1; workers 1–4 on cores 2,3,2,3 — note workers 3/4 double-share cores with 1/2, a deviation from the original one-core-per-worker design (F-26).
 
@@ -90,9 +90,9 @@ There is no `/game/[gameId]` route in any app (the old architecture documented o
 
 **Honest limitations (all scheduled — see ROADMAP):**
 
-- **Real-time rooms never start (Broken):** the zombie/aoe/sc tick loops run only while `status === 'PLAYING'`, but only `engine.update(JOIN)` — called exclusively by those loops — can set it. The queued JOIN is never processed; no explicit start message exists ([F-27](./docs/ARCHITECTURE_REVIEW.md)). Only Uno, which updates synchronously on connect, can reach PLAYING. Interim fix: ROADMAP 0.2; structural fix: the room FSM with an explicit host `START` in [FOUNDATION.md §4.1](./docs/FOUNDATION.md).
+- All workers now apply JOIN synchronously in the WS `open` handler (the F-27 start deadlock is fixed interim); games auto-start at their engine thresholds — there is still **no explicit start message or lobby phase**; the room FSM with a host `START` is [FOUNDATION.md §4.1](./docs/FOUNDATION.md) (ROADMAP 1.2).
 - Worker assignment is a **hardcoded `gameId → port` map** in the lobby, so every room of a game runs on one single-threaded process (F-15; dynamic Redis-registry routing is ROADMAP 2f).
-- Disconnects leak: players are never removed from game state, the Redis `players` count never decrements, and room keys are never deleted (F-34; ROADMAP 0.6).
+- Disconnect handling (since Phase 0): the leaver is removed from game state, `players` in room metadata mirrors the live socket count, and a room's Redis keys are deleted when its last socket closes (F-34 fixed). Mid-game Uno leaves keep their seat (deferred to the Phase-1 runtime).
 - Room listing runs `redis.keys()` — a full keyspace scan per request (F-17).
 - `playerId` is a client-supplied query parameter; **there is no authentication** (F-11; signed guest tokens are ROADMAP P1.1).
 - The lobby-page WebSocket URL default is a broken string literal, so the room browser requires `NEXT_PUBLIC_LOBBY_WS_URL` to be set (F-04) — **Broken** by default.
@@ -144,14 +144,14 @@ All four implement `IGameEngine<TState, TInput>` (`packages/shared-types`) as pu
 
 `packages/ascii-renderer`: a main canvas plus an offscreen background canvas. Static terrain is drawn once to the background; `clearForeground()` restores the frame by blitting the cached background in one `drawImage` call; entities are drawn from a sprite cache of pre-rendered character glyphs (`AsciiSpriteCache.preRender` → `drawSprite`). Per-game sprite sets live in subfolders (`uno/`, `zombie/`, `aoe/`, `sc/`). Fonts are monospace (JetBrains Mono). Known client-side defect: two render paths call a nonexistent `renderer.clear()` (F-02).
 
-## 9. Observability — *Broken*
+## 9. Observability — *Partial*
 
-Each worker exposes `/metrics` (Prometheus text format) via `src/telemetry.ts`, tracking rooms, players, tick latency, desync count, and heap. **Currently every worker references `PrometheusExporter` without importing it, so metrics and WS open/close handlers throw** (F-01 — first item in ROADMAP P0.1). Logging follows a single-line JSON-to-stdout convention, hand-assembled per service today (shared helper scheduled P1.6).
+Each worker exposes `/metrics` (Prometheus text format) via `src/telemetry.ts` (F-01 fixed — the exporter is imported and the endpoint responds). The metric set is basic (connected players; rooms/tick-latency gauges not yet wired) and `telemetry.ts` is still four duplicated copies — consolidation into the shared runtime is ROADMAP 1.2. Logging follows a single-line JSON-to-stdout convention, hand-assembled per service today.
 
-## 10. CI/CD — *Broken*
+## 10. CI/CD — *Partial*
 
-- `.github/workflows/ci-cd.yml`: install (pnpm+Bun) → `pnpm test` → e2e → build. **Cannot pass**: no `test` script exists anywhere, and the e2e step is malformed YAML (F-21). Repair is ROADMAP P0.2.
-- `.github/workflows/deploy.yml`: on push to main, SSH to the VPS, `git reset --hard`, `docker compose down && up -d --build`. Unpinned action, guaranteed downtime, no health check or rollback (F-24). Hardening is ROADMAP P1.5.
+- `.github/workflows/ci-cd.yml`: `install → typecheck → lint → test → build`, every stage real (F-21/F-22 fixed): 16 workspaces typecheck, real `next lint` in both apps, unit + golden-master suites in core-math and all four engines. Playwright E2E is quarantined until rewritten (F-23; ROADMAP 1.8).
+- `.github/workflows/deploy.yml`: still **Broken by design** — on push to main, SSH to the VPS, `git reset --hard`, `docker compose down && up -d --build`; unpinned action, guaranteed downtime, no health check or rollback (F-24). Hardening is ROADMAP 1.8.
 - Local dev entry points: `pnpm dev` (turbo), `start_app.sh` (launches SC worker + lobby + portal with logs/pids), `docker compose up` for the full stack. See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ## 11. Security posture — *Broken for production use*

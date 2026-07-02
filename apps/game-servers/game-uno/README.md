@@ -2,7 +2,7 @@
 
 **Purpose** — Bun worker for the turn-based ASCII Uno game. It delegates connection lifecycle to `@ascii-game/core-socket` and game rules to `@ascii-game/game-logic-uno`. There is no tick loop: state is updated per incoming message and re-broadcast; on first connect to a room it reloads state from Redis if a snapshot exists.
 
-**Status** — **Broken.** The worker references `PrometheusExporter` without importing it (it lives in `src/telemetry.ts` but is never imported), so every WS open/close and any `/metrics` request throws `ReferenceError` ([review F-01](../../../docs/ARCHITECTURE_REVIEW.md); fix tracked as ROADMAP P0.1).
+**Status** — **Implemented.** WS lifecycle, `/metrics`, and Redis snapshot reload work (F-01 fixed); rooms sync their live player count and are garbage-collected when the last socket leaves (F-34 fixed). Engine-level Uno rules remain partial ([F-36](../../../docs/ARCHITECTURE_REVIEW.md); completion is ROADMAP 2a).
 
 **Public API / Endpoints**
 

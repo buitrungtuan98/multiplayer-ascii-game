@@ -14,16 +14,7 @@ cp .env.example .env
 
 ### Environment variables
 
-> `.env.example` is currently empty (review finding F-25; populating it is ROADMAP P0.4). Until then, this is the list:
-
-| Variable | Used by | Purpose |
-|---|---|---|
-| `REDIS_URL` | lobby, workers | Redis connection (default `redis://localhost:6379`) |
-| `PORT` | game-lobby | Lobby HTTP/WS port |
-| `WORKER_PORT` | game workers | Worker HTTP/WS port |
-| `NEXT_PUBLIC_LOBBY_API_URL` | web-portal | Lobby API base (default `/api-lobby` behind nginx) |
-| `NEXT_PUBLIC_LOBBY_WS_URL` | web-portal | Lobby WS base — **required in dev**, the built-in default is broken (F-04) |
-| `CF_TUNNEL_TOKEN_1`, `CF_TUNNEL_TOKEN_2` | docker-compose | Cloudflare Tunnel tokens |
+`.env.example` lists every variable the system reads, with placeholders — it is the canonical list. In dev, all variables are optional: the portal defaults to `localhost:8080` for the lobby (F-04 fixed) and servers default to local Redis.
 
 Deploy pipeline GitHub secrets (names only, values never in the repo): `SERVER_HOST`, `SERVER_USER`, `SSH_PRIVATE_KEY`.
 
@@ -31,7 +22,7 @@ Deploy pipeline GitHub secrets (names only, values never in the repo): `SERVER_H
 
 See the [README quickstart](./README.md#quickstart) for the three-terminal dev flow, `start_app.sh`, and `docker compose up`. Canonical ports: [README service table](./README.md#services-and-ports).
 
-Monorepo commands (Turborepo): `pnpm build` · `pnpm lint` · `pnpm dev` · `pnpm clean`. (No `test` script exists yet — adding one is ROADMAP P0.2/P0.3.)
+Monorepo commands (Turborepo): `pnpm build` · `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm dev` · `pnpm clean`. CI runs typecheck → lint → test → build; the `test` stage includes the golden-master determinism suites (changing balance intentionally means re-pinning the golden hash in the same PR, standards §7).
 
 ## Making changes
 
