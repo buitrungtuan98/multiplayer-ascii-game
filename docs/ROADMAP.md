@@ -1,160 +1,105 @@
 # Roadmap — ASCII Multiplayer Game Universe
 
 > **This is the single source of truth for planned and in-flight work.**
-> It supersedes the former `/tasks.md` and the `## 🛠️ TASKLIST` section of the old root README (both preserved in git history). Finding IDs (`F-xx`) reference the evidence in [ARCHITECTURE_REVIEW.md](./ARCHITECTURE_REVIEW.md). Status labels follow [ENGINEERING_STANDARDS.md](./ENGINEERING_STANDARDS.md) §10.
+> Finding IDs (`F-xx`) reference [ARCHITECTURE_REVIEW.md](./ARCHITECTURE_REVIEW.md) (F-01…F-26 §3, F-27…F-40 §7). Target designs: [FOUNDATION.md](./FOUNDATION.md) (framework), [BOTS.md](./BOTS.md) (bots/single-player), [designs/chicken-invaders.md](./designs/chicken-invaders.md) (first new title). Status labels: [ENGINEERING_STANDARDS.md](./ENGINEERING_STANDARDS.md) §10.
+>
+> **Restructured 2026-07-02** from the P0/P1/P2 plan into Phases 0–2 after the second-pass review (F-27+) and the foundation/bot designs. Every former item id is preserved in the mapping table (§Mapping) and may still be referenced.
 >
 > Effort: **S** < 1 day · **M** 1–4 days · **L** 1–2+ weeks. Sized for a small team on a single free-tier VPS.
 
-Ordering principle: **crashes first, honesty second (CI/docs), locks third (security on a public endpoint), scale last (measure before optimizing).**
+Ordering principle: **make it run (Phase 0) → make it a framework, with security built in once (Phase 1) → make the games, then scale on measurements (Phase 2).**
 
 ---
 
-## P0 — Stabilize (target: 1–2 weeks)
+## Phase 0 — Stabilize (target: 1–2 weeks)
 
-Goal: the game is playable end-to-end in dev, CI is green and honest, and regressions become visible.
+Goal: **all four games playable end-to-end in local dev**, CI green and honest, regressions visible. These are surgical fixes to the *current* code — no framework work; anything Phase 1 will rebuild gets the minimal patch only.
 
-### P0.1 Fix the five confirmed runtime defects
+| # | Item | Fixes | Effort | Acceptance criterion |
+|---|---|---|---|---|
+| 0.1 | Import `PrometheusExporter` in all four workers (or strip the calls until 1.6). | F-01 | S | WS connect/disconnect and `GET /metrics` complete without `ReferenceError` on every worker. |
+| 0.2 | **Break the real-time start deadlock (interim):** process the JOIN input synchronously in the WS `open` handler (the Uno pattern) in zombie/aoe/sc, so `status` can reach `PLAYING` and the tick loop engages. The proper FSM lands in Phase 1 (FOUNDATION §4.1). | F-27 | S | A zombie/aoe/sc room reaches PLAYING and ticks with one connected client. |
+| 0.3 | Move the zombie rate-limit clear out of the PLAYING-gated loop (own interval), or drop the limiter until 1.4. | F-35, F-14 | S | A player who sends 6 messages in WAITING is not permanently locked out. |
+| 0.4 | Client crash fixes: `renderer.clear()` → `clearForeground()` (uno/zombie paths); PING handler uses the `ws` closure not `ws.current`; lobby WS default URL uses backticks computed client-side; rewrite `ScSpriteCache` as an instance class over the shared `AsciiSpriteCache` (match the other three); fix home-page game ids to registry ids. | F-02, F-03, F-04, F-29, F-30 | M | Each of the four games renders a session without console exceptions; every home-page card reaches its own game's lobby; PONG observed server-side. |
+| 0.5 | **Write the missing `Dockerfile`** (oven/bun workspace build) and give each compose worker service the right startup command/env for its game (per-game `GAME_ID`-style var or distinct commands) so four different games actually listen on the four ports. | F-28 | M | `docker compose up` yields four workers answering with four different engines (verify via each root response string). |
+| 0.6 | Minimal disconnect hygiene: on WS close, remove the player from game state (LEAVE input or direct roster removal), decrement Redis `players`, delete room keys when the room empties. | F-34 | M | After all clients disconnect, the room's Redis keys are gone and re-listing shows no ghost rooms. |
+| 0.7 | Uno soft-lock: on `ACT_DRAW` with an empty pile, reshuffle discard (minus top card) into the draw pile using the seeded PRNG; if still empty, advance the turn. | F-36c | S | Scripted game exhausting the pile terminates; no stuck turn. |
+| 0.8 | Delete `infra/scripts/load-test.ts` (broken import; binary protocol is 2.g). | F-05 | S | Repo-wide `tsc --noEmit` passes. |
+| 0.9 | **CI truthful:** fix the malformed step in `ci-cd.yml`; stages run only what exists (`install → typecheck → lint → build`); real `next lint` replaces the echo stubs (align `eslint-config-next` to Next 14); root `typecheck` script; delete committed `playwright-report/`/`test-results/` and gitignore them; quarantine the string-asserting E2E spec until 1.8. | F-21, F-22, F-23, F-26 | M | CI passes on main and every green stage executed real work. |
+| 0.10 | **Golden-master baselines:** unit tests for `core-math` (FixedPoint edges, PRNG sequence, FNV1a vectors, FlowField); per-engine reducer tests; golden-master hashes (seed + scripted inputs → FNV1a state hash) recorded against the current engines — these become the parity baseline for Phase 1 ports (FOUNDATION §9.1, PR3). | F-20, F-21 | M | An intentional off-by-one in any engine constant fails CI. |
+| 0.11 | Config hygiene: populate `.env.example` with every variable read (`CF_TUNNEL_TOKEN_1/2`, `REDIS_URL`, `PORT`/`WORKER_PORT`, `NEXT_PUBLIC_LOBBY_API_URL`, `NEXT_PUBLIC_LOBBY_WS_URL`); document deploy secrets in CONTRIBUTING.md. | F-25 | S | A new developer goes clone → running lobby+worker+portal using only README/CONTRIBUTING + `.env.example`. |
+| 0.12 | Dead-code disposition: remove/quarantine `consensus.ts` (design preserved as 2.h); remove the duplicate renderer export. | F-06, F-10 | S | No unimported files under `apps/`; lint clean. |
 
-| Item | Fix | Effort | Acceptance criterion |
+**Phase 0 exit criteria:** four games playable e2e in dev (two browsers, create → join → play → finish/disconnect cleanly); CI green and honest; golden baselines recorded; `docker compose up` runs four real games.
+
+> Superseded by design: the old P0.5 "state-durability decision" is resolved as a **per-game persistence policy** (FOUNDATION §4.6, Decision D6) — turn-based games snapshot+reload, realtime games are ephemeral and documented as such. The dead realtime snapshot writes (F-09) are deleted in Phase 1 PR5–PR8.
+
+---
+
+## Phase 1 — Foundation (target: 3–5 weeks)
+
+Goal: the framework in [FOUNDATION.md](./FOUNDATION.md), delivered by the strangler sequence PR1→PR10 (§8 there), with **security implemented once in the shared runtime instead of four times**, documentation generated from code, and the bot seam proven. The repo stays runnable at every step; each ported game must match its Phase-0 golden baseline (intentional divergences called out per STANDARDS §7).
+
+| # | Item (→ FOUNDATION §) | Absorbs / fixes | Effort |
 |---|---|---|---|
-| F-01 | Import `PrometheusExporter` from `./telemetry` in all four worker `index.ts` files (or remove the calls until P1.6 wires telemetry properly). | S | WS connect/disconnect and `GET /metrics` complete without `ReferenceError` on every worker. |
-| F-02 | Replace `renderer.clear()` with `clearForeground()` in the Uno/Zombie render paths (`apps/web-portal/app/join/[roomCode]/page.tsx:179,217`), or add a `clear()` alias to `AsciiRenderer`. | S | Uno and Zombie sessions render without console exceptions. |
-| F-03 | The PING handler must use the `ws` closure variable, not `ws.current` (`page.tsx:77`). | S | Server receives PONG; connection survives > 100 s idle behind the tunnel. |
-| F-04 | Fix the lobby WS default URL: backticks instead of single quotes, and compute it inside the effect (client-side) rather than at module scope (`app/lobby/[gameId]/page.tsx:9`). | S | Lobby room list connects with no `NEXT_PUBLIC_*` overrides in dev. |
-| F-05 | Delete `infra/scripts/load-test.ts` or rewrite it against the real JSON protocol. The binary protocol it imagines is P2.2c. | S | `pnpm tsc --noEmit` (or turbo typecheck) passes repo-wide. |
+| 1.1 | **Engine SDK** — `BaseGameEngine`, `BaseGameState` (+`rngState`), `Entity`, `MovementSystem`, golden harness with double-run + round-trip purity checks; `PRNG.getState/fromState`; per-room engine instances; typed balance via `RoomInitConfig` (→ §3). PR1–PR4. | F-31, F-32, F-33, F-20 (seeds/hash) | L |
+| 1.2 | **Server runtime + generic worker** — room FSM with explicit host START, unified tick driver (realtime / event-driven / turn-timer), seats/roster, disconnect grace + room GC + `rooms:index:<gameId>` set, per-game persistence policy, shared telemetry + `/healthz`, one `apps/game-server` + Dockerfile (→ §4). PR5. | F-27 (structural), F-34, F-17, F-09, F-18, F-01 | L |
+| 1.3 | **Auth: HMAC guest tokens** issued by lobby (create + new join endpoint), verified on WS upgrade; identity from token only; `wsUrl` returned by lobby; room codes use the full alphabet (→ §4.3). | F-11, F-38; old P1.1 | M |
+| 1.4 | **Input pipeline:** zod protocol envelope + per-game schemas in shared-types, token-bucket rate limit per connection, CORS allowlist from env, structured rejection logging (→ §4.5). | F-13, F-12, F-14, F-37; old P1.2, P1.3 | M |
+| 1.5 | **Topology single source** — `game-configs/src/topology.ts`; lobby port map, worker defaults, and client URLs all derive from it; nginx conf generated; production WS path works through the gateway (→ §6). | F-15, F-19, F-26 (ports); old P1.4 | M |
+| 1.6 | **Client shell + client SDK** — `GameShell`, `/play/[roomCode]`, per-game `ClientGameModule`s, `InterpolationBuffer`, `Camera`, `GameSocket` (internal PING/PONG), data-driven sprite loading; LOBBY-phase roster UI with host START button (→ §5). PR6. | F-02, F-03, F-19, F-29, F-39, F-40, F-07 (JitterBuffer retired) | L |
+| 1.7 | **Port all four games** onto the SDK/runtime/shell; delete legacy workers, `core-socket`, `lockstep-engine`, `game-logic-*`, per-game sprite caches, legacy join page (→ §8 PR7–PR9). | F-06, F-10 (final) | L |
+| 1.8 | **Deploy + E2E hardening:** pin Actions by SHA; images built/tagged in CI, VPS pulls tags, `--wait` on healthchecks, rollback = previous tag; honest Playwright smoke with `data-testid` (home → lobby → create with 1 bot → START → first STATE frame). | F-24, F-23; old P1.5, P1.7 | M |
+| 1.9 | **Docgen + scaffolder** — `scripts/docgen.ts` (README catalog/service tables, generated GAMES.md + CODEMAP.md + nginx.conf, `--check` in CI) and `pnpm new-game` (→ §7). PR9. | F-26 (drift class); STANDARDS §10 mechanized | M |
+| 1.10 | **Bot framework + simulator + seam proof** — `bots.ts` contracts, difficulty profiles in manifests, runtime bot seats, `packages/game-simulator` with determinism/liveness gates, random-walk zombie bot e2e ([BOTS.md](./BOTS.md) §1, §3). PR10. | — (new capability) | M |
+| 1.11 | Workspace hygiene: `lucide-react` one major; pnpm `catalog:`; remove/label fake home-page data. | F-26 (rest); old P1.8 | S |
 
-### P0.2 Make CI truthful (F-21, F-22, F-23)
-
-- Fix the malformed step at `.github/workflows/ci-cd.yml:38` (literal `\n` inside the step name).
-- Pipeline stages that run only what exists: `install → typecheck → lint → test → build`. Do not call scripts that don't exist.
-- Replace the `echo` lint stubs in `apps/web-portal` and `apps/home-page` with real `next lint` (align `eslint-config-next` major with Next 14, F-26).
-- Add a root `typecheck` script (`turbo run typecheck`, `tsc --noEmit` per package).
-- Delete committed `apps/web-portal/playwright-report/` and `test-results/`; add both to `.gitignore`.
-- Quarantine the failing E2E spec (it asserts UI strings that don't exist) until P1.7 rewrites it — a red-forever test is worse than no test.
-- **Acceptance:** CI passes on main, and every green stage actually executed real work.
-
-### P0.3 Seed the test suite where it is cheapest (F-20, F-21)
-
-The engines are pure deterministic reducers — the cheapest, highest-value test targets in the repo.
-
-- Unit tests (`bun test` or Vitest) for `packages/core-math`: `FixedPoint` arithmetic incl. overflow edges, `PRNG` sequence stability, `FNV1a` known vectors, `FlowField` on a small grid.
-- Per-engine reducer tests for each `packages/game-logic-*`: JOIN/inputs/turn rules/spawn caps.
-- **Golden-master determinism tests**: same seed + same scripted input sequence → byte-identical final state hash, asserted across runs. Use `lockstep-engine`'s `Checksum` (its first real consumer) or `core-math`'s `FNV1a` — and pick **one** hash implementation, retiring the other (F-20).
-- Wire `test` scripts into each package and the CI `test` stage.
-- **Acceptance:** an intentional off-by-one in any engine constant fails CI.
-
-### P0.4 Configuration hygiene (F-25)
-
-- Populate `.env.example` with every variable the system reads: `CF_TUNNEL_TOKEN_1/2`, `REDIS_URL`, `PORT`/`WORKER_PORT`, `NEXT_PUBLIC_LOBBY_API_URL`, `NEXT_PUBLIC_LOBBY_WS_URL`.
-- Document GitHub deploy secrets (`SERVER_HOST`, `SERVER_USER`, `SSH_PRIVATE_KEY`) in [CONTRIBUTING.md](../CONTRIBUTING.md).
-- **Acceptance:** a new developer can go from clone to running lobby+worker+portal using only README/CONTRIBUTING and `.env.example`.
-
-### P0.5 Resolve the state-durability contradiction (F-09, F-18)
-
-Pick one, explicitly:
-
-- **(a) Ephemeral by design (recommended for now):** delete the dead snapshot writes the RTS/zombie workers never read, and document "rooms do not survive restarts" as an accepted limitation in ARCHITECTURE.md; or
-- **(b) Recoverable rooms:** implement Redis state reload on worker startup/first-join (the Uno worker at `game-uno/src/index.ts:47` already shows the pattern) and enable Redis AOF `everysec`.
-
-**Acceptance:** code and ARCHITECTURE.md agree, whichever branch is chosen.
-
-### P0.6 Dead-code disposition (F-06, F-07, F-10)
-
-- Remove or explicitly quarantine `consensus.ts` (dead, unresolvable imports) — its design lives here as P2.3.
-- Remove the duplicate export at `packages/ascii-renderer/src/index.ts:120`.
-- Add a `Status:` line to `packages/lockstep-engine`'s README ("Implemented, not yet consumed") — done as part of this doc overhaul.
+**Phase 1 exit criteria:**
+- All four games run on the new runtime with golden parity against Phase-0 baselines.
+- `pnpm new-game demo-game` scaffolds a package that compiles, registers, and serves a stub room.
+- A solo room with `bots:[{difficulty:'EASY'}]` is playable in at least one game.
+- `docgen --check` gates CI; zero hardcoded ports outside `topology.ts`; zero identity outside tokens.
+- A full session works through nginx (and the tunnel in staging) with no localhost references.
 
 ---
 
-## P1 — Production-ready (target: 2–6 weeks)
+## Phase 2 — Games (per-title, then measured scale)
 
-Goal: a stranger on the internet can play without being able to break, impersonate, or take down the service; deploys are safe.
+Goal: each title becomes a *complete* game on the foundation. Universal acceptance per title: **playable end-to-end vs bots** (1 human + bots from lobby → START → terminal state) **plus a green 10k-tick simulator run** with a stable replay hash ([BOTS.md](./BOTS.md) §3). Ordered by value/effort.
 
-### P1.1 Authentication — signed guest tokens (F-11) · **M**
+| # | Title work | Content | Effort |
+|---|---|---|---|
+| 2a | **Uno — complete + bots** (proves the turn-based path) | Card effects (SKIP; REVERSE flips `direction`, acts as SKIP for 2 players; DRAW_2/WILD_DRAW_4 force-draw + skip); discard legality via shared `getLegalMoves` (also used by the Uno bot); reshuffle (done in 0.7); score tally on the existing win detection; bot tiers EASY→INSANE ([BOTS.md](./BOTS.md) §2.1). UNO-call: optional, defer. | S/M |
+| 2b | **Zombie — complete + wingman** (proves the realtime path) | SHOOT hitscan with cooldown+damage from balance; zombie contact damage + hero death (dead = spectate); wave system (perimeter spawns replacing fixed (0,0), scaling count/hp, inter-wave grace); team-wipe → FINISHED; endless + score; wingman bot ([BOTS.md](./BOTS.md) §2.2). MOVE clamping landed in 1.4. | M |
+| 2c | **Chicken Invaders — new title** (proves the new-game path) | Built with `pnpm new-game` per [designs/chicken-invaders.md](./designs/chicken-invaders.md). Budget: ~1,100 LoC in one folder + registry lines, zero new server code — treat any excursion beyond that as a framework defect. | M |
+| 2d | **AoE — minimal complete RTS loop + bot** | Gather (villager→resource→deposit cycle on `villagerGatherRate`); TRAIN_VILLAGER/TRAIN_CLUBMAN with costs+build ticks; ATTACK_ENTITY combat with range/cooldown/death; lose on Town Center destruction, last-standing wins; 3-state RTS bot ([BOTS.md](./BOTS.md) §2.3). | L |
+| 2e | **StarCraft — decision point (recommend DEFER)** | SC and AoE are today the same movement demo with different sprites; finishing both doubles an L for zero framework learning. Recommendation: hide `starcraft-1` from the lobby (or label "demo") until 2d ships, then either port AoE's systems across (S/M then) or fold both into one ASCII-RTS title. Decide with 2d's learnings. | — |
 
-No accounts/database needed, fits the zero-cost constraint:
+### Measured scale (unchanged in substance from the old P2 — gated on Phase-1 telemetry showing real load)
 
-- On create/join, `game-lobby` issues a short-lived **HMAC-signed guest token** (`playerId`, `roomId`, `exp`; secret from env).
-- Workers verify the signature on WS upgrade and derive identity **from the token only** — never from a query parameter.
-- Room codes stay 5 chars but generation should use the full alphabet (`randomBytes(3).toString("hex").substring(0,5)` yields hex-only, ~1M combinations).
-- **Acceptance:** connecting with a forged/expired token or mismatched roomId is rejected before the engine sees any input.
-
-### P1.2 Input schema validation at the WS boundary (F-13) · **M**
-
-- Zod (or equivalent) schema per message type, defined once alongside the types in `packages/shared-types`, enforced in `apps/game-servers/core-socket` for all workers.
-- Replace every silent `catch (e) {}` with reject + structured log (rule: [ENGINEERING_STANDARDS.md](./ENGINEERING_STANDARDS.md) §6).
-- **Acceptance:** malformed payloads are dropped with a logged reason; fuzz messages never reach engine `update()`.
-
-### P1.3 Uniform rate limiting + CORS allowlist (F-12, F-14) · **S**
-
-- Per-connection token bucket in `core-socket`, shared by all four workers; delete the zombie worker's per-tick-global counter.
-- CORS origins from an env allowlist instead of `*`.
-
-### P1.4 Fix the production WebSocket path (F-19) · **M**
-
-- Client builds `wss://` URLs from config (`NEXT_PUBLIC_*`) and nginx paths — never `ws://localhost:{port}`.
-- nginx routes by service name (`game-worker-1:8081` …), not `127.0.0.1:$port`; prefer named paths (`/ws/uno/`) over client-supplied port numbers.
-- Eliminate the 4-way duplication of the port map (lobby, client, compose, nginx) — one canonical map, injected by env/config (F-26).
-- **Acceptance:** a full game session works through nginx (and through the tunnel in staging) with zero localhost references.
-
-### P1.5 Deploy hardening (F-24) · **M**
-
-- Pin all GitHub Actions by commit SHA.
-- Add `/healthz` to lobby and workers; add compose `healthcheck` blocks; deploy with `docker compose up -d --wait`.
-- Build images in CI, tag by git SHA, push to a registry (GHCR free tier); the VPS pulls tags instead of `git reset --hard` + rebuilding on-box. Rollback = redeploy previous tag.
-- **Acceptance:** a deliberately broken image fails the deploy without taking the previous version down.
-
-### P1.6 Observability that works (F-01 follow-through) · **S–M**
-
-- `/metrics` functional on every worker (rooms, players, tick latency, desyncs, heap) — the metric set from the original design.
-- Keep the single-line JSON log convention; make it a shared helper instead of hand-built template strings.
-- Free-tier alerting: uptime checks against `/healthz`; optional Grafana Cloud free tier for dashboards.
-
-### P1.7 Honest E2E (F-23) · **M**
-
-- Rewrite `apps/web-portal/e2e/lobby.spec.ts` against the real UI using `data-testid` attributes (immune to copy/language changes).
-- One smoke path: home → lobby → create room → second browser joins → both receive a first `STATE_SYNC`/`STATE_UPDATE`.
-- Run in CI after P0.2's pipeline is green.
-
-### P1.8 Dependency & workspace hygiene (F-26) · **S**
-
-- Align `lucide-react` to one major across apps; adopt pnpm `catalog:` for shared dependency versions.
-- Remove fake data from the home page (hardcoded CCU counters, "ENCRYPTED SSL SESSION ACTIVE" copy) or label it as decorative.
+| # | Item | Notes |
+|---|---|---|
+| 2f | **Dynamic room→worker routing** — worker self-registration in Redis with heartbeat TTL; lobby assigns least-loaded; `Topology.workers` reads replaced lobby-side only (FOUNDATION §6 keeps client/nginx contracts unchanged). | old P2.1 |
+| 2g | **Bandwidth reduction, in measured order:** (a) measure bytes/tick per room via telemetry; (b) delta sync + interest management; (c) binary encoding (the preserved 12-byte design) only if (b) is insufficient. | old P2.2 |
+| 2h | **The lockstep decision** — engines are lockstep-ready reducers; runtime is server-authoritative broadcast. Option A: wire lockstep for RTS (input-relay, checksum voting via FNV-1a, snapshot catch-up — designs preserved from the original architecture). Option B: commit to server-authoritative and delete the checksum protocol types. Either is sound; the hybrid is not. Needs an owner. | old P2.3 |
+| 2i | Preserved designs, unscheduled: multi-VPS horizontal scale; input aggregation (only under 2h-A); `/game/[gameId]` SEO pages; object-pooling enforcement after profiling. | old P2.4 |
 
 ---
 
-## P2 — Scale (metric-gated; schedule only when P1 telemetry shows real load)
+## Mapping — former ids → current items
 
-Goal: break the one-process-per-game ceiling and cut per-tick bandwidth — in the order the measurements justify.
-
-### P2.1 Dynamic room→worker routing (F-15) · **L** · *Planned (design preserved from original architecture)*
-
-- Workers self-register in Redis with a heartbeat TTL: `HSET active_workers <id> {gameId, addr, port, load}` + periodic refresh; crashed workers age out.
-- Lobby assigns new rooms to the least-loaded eligible worker and stores `workerPort`/address in room metadata (the `RoomMetadata.workerPort` field already exists for this).
-- Enables N workers per game on one host first, multi-host later. Replace `redis.keys()` with `SCAN` or a maintained index set while in this code (F-17).
-
-### P2.2 Bandwidth reduction, in measured order (F-16) · **M–L**
-
-1. **(a) Measure:** per-room bytes/tick and per-client egress as P1.6 metrics — decide from data, not vibes.
-2. **(b) Delta sync + interest management:** send entity diffs against the last acked tick; for SC/AoE, area-of-interest filtering by viewport. This is the big win for 500-entity zombie waves and large RTS maps.
-3. **(c) Binary encoding** — the original "12-byte command" design (preserved from old ARCHITECTURE.md §13.C: `[u8 cmd][u8 player][u16 unit][i32 x][i32 y]` over `Uint8Array`) becomes a real, versioned wire spec in `packages/shared-types` — **only if (b) is insufficient**.
-
-### P2.3 The lockstep decision · **L** · *architectural fork — needs an explicit owner decision*
-
-Today the system pays for both models and benefits from neither: engines are deterministic input-reducers (built for lockstep), but the runtime broadcasts full authoritative state (server-authoritative).
-
-- **Option A — wire lockstep for RTS games (recommended):** clients simulate locally from batched inputs; server relays inputs only (tiny packets — this makes most of P2.2 unnecessary for RTS); `JitterBuffer`, `Checksum`, FNV-1a consensus (design preserved from old §14.A: periodic client state-hash voting, majority detects the desynced client) and the snapshot catch-up protocol (old §3.E: Redis `tick_history` list + `latest_snapshot`, fast-forward replay on reconnect) all finally earn their keep. Keep Uno/Zombie server-authoritative — they're cheap.
-- **Option B — commit to server-authoritative:** keep full/delta state sync, then **delete** `lockstep-engine`, `consensus.ts`, and the checksum protocol as dead weight.
-
-Either option is sound; the current hybrid is not.
-
-### P2.4 Other preserved designs (from old ARCHITECTURE.md, status: Planned, unscheduled)
-
-- **Horizontal multi-VPS scaling** (old §13.B): worker self-registration already covers the mechanism; add per-node tunnels and lobby-returned connection URLs when a second host exists.
-- **Server-side input aggregation / batched broadcast** (old §14.B): relevant only under Option A of P2.3.
-- **`/game/[gameId]` SEO landing pages, dynamic OG images** (old §7): product/marketing work, independent of the engine track.
-- **Zero-allocation object pooling in hot loops** (old §13.A): `Vector2Pool` exists in `core-math`; enforce via review/lint only after profiling shows GC pauses — premature today.
-- **Games #5+** (chess, bomberman…): the `IGameEngine` + `GlobalGameRegistry` extension path is real and works; new games should follow the workflow in [ENGINEERING_STANDARDS.md](./ENGINEERING_STANDARDS.md) §12.
+| Old id | Now | Old id | Now |
+|---|---|---|---|
+| P0.1 (F-01…F-05) | 0.1, 0.4, 0.8 | P1.1 auth | 1.3 |
+| P0.2 CI truthful | 0.9 | P1.2 schema validation | 1.4 |
+| P0.3 test seed | 0.10 | P1.3 rate limit + CORS | 1.4 |
+| P0.4 env hygiene | 0.11 | P1.4 prod WS path | 1.5 |
+| P0.5 durability decision | resolved: FOUNDATION §4.6 (D6) | P1.5 deploy hardening | 1.8 |
+| P0.6 dead code | 0.12, 1.7 | P1.6 observability | 1.2 |
+| — | — | P1.7 honest E2E | 1.8 |
+| P2.1 dynamic routing | 2f | P1.8 dependency hygiene | 1.11 |
+| P2.2 bandwidth | 2g | P2.3 lockstep decision | 2h |
+| P2.4 preserved designs | 2i | "Games #5+" | 2c + FOUNDATION §7.2 |
 
 ---
 
@@ -162,6 +107,10 @@ Either option is sound; the current hybrid is not.
 
 | Date | Decision | Rationale |
 |---|---|---|
-| 2026-07-02 | Docs overhauled to as-built truth; aspirational content relocated here; Zero-Compression Directive retired in favor of the Doc–Code Sync Rule. | See [ARCHITECTURE_REVIEW.md](./ARCHITECTURE_REVIEW.md) §4. |
-| *open* | P0.5 durability: ephemeral (a) vs recoverable (b). | Recommendation: (a) now, (b) if session length starts to matter. |
-| *open* | P2.3 lockstep vs server-authoritative. | Recommendation: Option A for RTS, server-authoritative for Uno/Zombie. |
+| 2026-07-02 | Docs overhauled to as-built truth; aspirational content relocated here; Zero-Compression Directive retired for the Doc–Code Sync Rule. | [ARCHITECTURE_REVIEW.md](./ARCHITECTURE_REVIEW.md) §4. |
+| 2026-07-02 | Roadmap restructured into Phases 0–2 around the foundation redesign; second-pass findings (F-27…F-40) absorbed into Phase 0/1. | [ARCHITECTURE_REVIEW.md](./ARCHITECTURE_REVIEW.md) §7; [FOUNDATION.md](./FOUNDATION.md). |
+| 2026-07-02 | Durability (old P0.5): **per-game persistence policy** — turn-based snapshot+reload, realtime ephemeral. | FOUNDATION §4.6 (D6). |
+| 2026-07-02 | One generic worker host + one image parameterized by `GAME_ID`; per-game code consolidated to `packages/games/<id>`; bots colocated at `src/bot.ts`. | FOUNDATION D1/D2; [BOTS.md](./BOTS.md) §1.2. |
+| 2026-07-02 | Single-player = ordinary room with bot seats; bots are deterministic server-side input sources with data-driven difficulty. | [BOTS.md](./BOTS.md). |
+| *open* | 2e: StarCraft defer/merge decision. | Decide after 2d (AoE loop) ships. |
+| *open* | 2h: lockstep vs server-authoritative. | Recommendation: Option A for RTS, server-authoritative for the rest — only with an owner and after Phase-1 telemetry. |

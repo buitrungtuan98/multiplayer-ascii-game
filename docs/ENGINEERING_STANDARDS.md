@@ -142,7 +142,7 @@ Keep them short. A README that restates code rots; one that orients and links su
 - Deploys: images built and tagged (git SHA) in CI; target pulls tags; `docker compose up -d --wait` gated on `healthcheck`s; rollback = redeploy the previous tag. No `git reset --hard` + rebuild on production hosts.
 - Actions pinned by SHA (§8). Deploy secrets documented (names only) in CONTRIBUTING.md.
 
-## 12. Workflow: adding a new game
+## 12. Workflow: adding a new game — see also the proposed §13 amendments
 
 *(Retained from the original architecture's 5-step workflow — it was correct.)*
 
@@ -151,3 +151,14 @@ Keep them short. A README that restates code rots; one that orients and links su
 3. **Register config** — add the game to `GlobalGameRegistry` in `packages/game-configs`. No balance constants hardcoded in engines (the zombie 500-vs-5000 cap divergence is the cautionary tale — see review F-20).
 4. **Server** — add or extend a worker under `apps/game-servers/`, delegating lifecycle to `core-socket`.
 5. **Client + docs** — renderer/interpolation in `apps/web-portal`; update the game's README, the root README service table if topology changed, and ROADMAP status — same PR (§10.1).
+
+## 13. Proposed amendments — **Planned**, effective when ROADMAP Phase 1 merges
+
+*Per §1, these arrive by PR and take effect on merge of the corresponding foundation work ([FOUNDATION.md](./FOUNDATION.md)). They are recorded here now so reviewers of Phase-1 PRs know the target rules. Until then, §2–§12 above remain the binding text.*
+
+1. **§4 amendment (dependencies):** `zod` becomes `packages/shared-types`' single permitted runtime dependency (isomorphic; schemas colocated with the types they validate — FOUNDATION Decision D3). Game engine packages may additionally depend on `@ascii-game/game-engine-sdk`.
+2. **§4 amendment (game packages):** per-game code consolidates to `packages/games/<gameId>` with the three-entrypoint `exports` map (`./manifest` data-only · `./engine` no DOM/React/Bun · `./client` may use DOM/React). Import discipline is lint-enforced (FOUNDATION §3.3).
+3. **§3 amendment (state):** engine randomness is carried in `state.rngState` and rehydrated per `update`; engines are instantiated per room; instance fields may hold derived scratch only. Enforced by the golden harness's double-run and serialize round-trip rules (FOUNDATION §3.3, §9.1).
+4. **§10 amendment (generated docs):** README's game catalog and service table, `docs/GAMES.md`, `docs/CODEMAP.md`, and `infra/nginx/nginx.conf` become **generated** by `scripts/docgen.ts`; hand-editing inside `docgen` markers is prohibited; `docgen --check` is a required CI stage. Every workspace `package.json` must carry a `description` (docgen input).
+5. **§12 replacement:** the new-game workflow becomes `pnpm new-game <id> --type ... --tick ...` (scaffolder, FOUNDATION §7.2), then: fill in types + `reduce` + `renderFrame` (+ optional `bot.ts` per [BOTS.md](./BOTS.md)), record goldens, run docgen — all in the first PR.
+6. **§8 amendment (identity):** player identity exists only as the HMAC guest token issued by the lobby and verified on WS upgrade; bot seats receive deterministic `bot:<roomId>:<seatIndex>` identities server-side (BOTS.md §1.5).

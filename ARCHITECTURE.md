@@ -40,7 +40,7 @@ Service names below match `docker-compose.yml`. Ports and per-service details: s
                               redis-state-engine (in-memory only; --save "" --appendonly no)
 ```
 
-**Status: Partial.** The compose topology and tunnel design are implemented, but the gateway WS path is **Broken** in production: nginx's `/ws-connect/<port>` location proxies to `127.0.0.1:$port` instead of the worker containers, and the game client hardcodes `ws://localhost:<port>` — so gameplay currently works only when client and workers share a dev machine (review [F-19](./docs/ARCHITECTURE_REVIEW.md)). Fix scheduled as ROADMAP P1.4.
+**Status: Broken.** The compose topology and tunnel design are implemented, but two defects break it: the gateway WS path proxies to `127.0.0.1:$port` instead of the worker containers while the client hardcodes `ws://localhost:<port>` ([F-19](./docs/ARCHITECTURE_REVIEW.md)); and all four worker services run the **same** image `ascii-game-server:latest` — for which no Dockerfile exists — differing only by `WORKER_PORT`, so at most one game's code can be behind the four ports ([F-28](./docs/ARCHITECTURE_REVIEW.md)). Fixes: ROADMAP 0.5 and 1.5.
 
 **CPU pinning** (compose `cpuset`): Redis on core 0; nginx, home-app, and game-lobby on core 1; workers 1–4 on cores 2,3,2,3 — note workers 3/4 double-share cores with 1/2, a deviation from the original one-core-per-worker design (F-26).
 
@@ -90,7 +90,9 @@ There is no `/game/[gameId]` route in any app (the old architecture documented o
 
 **Honest limitations (all scheduled — see ROADMAP):**
 
-- Worker assignment is a **hardcoded `gameId → port` map** in the lobby, so every room of a game runs on one single-threaded process (F-15; dynamic Redis-registry routing is ROADMAP P2.1).
+- **Real-time rooms never start (Broken):** the zombie/aoe/sc tick loops run only while `status === 'PLAYING'`, but only `engine.update(JOIN)` — called exclusively by those loops — can set it. The queued JOIN is never processed; no explicit start message exists ([F-27](./docs/ARCHITECTURE_REVIEW.md)). Only Uno, which updates synchronously on connect, can reach PLAYING. Interim fix: ROADMAP 0.2; structural fix: the room FSM with an explicit host `START` in [FOUNDATION.md §4.1](./docs/FOUNDATION.md).
+- Worker assignment is a **hardcoded `gameId → port` map** in the lobby, so every room of a game runs on one single-threaded process (F-15; dynamic Redis-registry routing is ROADMAP 2f).
+- Disconnects leak: players are never removed from game state, the Redis `players` count never decrements, and room keys are never deleted (F-34; ROADMAP 0.6).
 - Room listing runs `redis.keys()` — a full keyspace scan per request (F-17).
 - `playerId` is a client-supplied query parameter; **there is no authentication** (F-11; signed guest tokens are ROADMAP P1.1).
 - The lobby-page WebSocket URL default is a broken string literal, so the room browser requires `NEXT_PUBLIC_LOBBY_WS_URL` to be set (F-04) — **Broken** by default.
@@ -130,7 +132,7 @@ All four implement `IGameEngine<TState, TInput>` (`packages/shared-types`) as pu
 | Age of Empires | `game-logic-aoe` | RTS | Isometric projection via `core-math` `IsometricMath` |
 | StarCraft | `game-logic-starcraft` | RTS | 8-direction fixed-point movement |
 
-**Determinism caveats** (F-20, tightening scheduled P0.3/P0.5): `FixedPoint.mul/div` route through native float multiplication before flooring; `IsometricMath` uses floats internally; per-room seeds are currently hardcoded constants in the workers rather than issued per room; two hash implementations coexist (`core-math` FNV-1a is canonical per standards §3, `lockstep-engine`'s `Checksum` is a divergent approximation slated for retirement).
+**Determinism caveats** (F-20 + second-pass F-31/F-32/F-33; tightening scheduled ROADMAP 0.10/1.1): `FixedPoint.mul/div` route through native float multiplication before flooring; `IsometricMath` uses floats internally; per-room seeds are hardcoded constants in the workers (four of them) rather than issued per room; three of four engines mutate state in place despite the pure-reducer contract; engine singletons hold per-room state shared across all rooms; PRNG position is never serialized; no engine can read `game-configs` balance values (the registry is structurally unreachable); two hash implementations coexist (`core-math` FNV-1a is canonical per standards §3, `lockstep-engine`'s `Checksum` is a divergent approximation slated for retirement).
 
 ## 7. Data layer — *Implemented, ephemeral by design*
 
@@ -159,8 +161,9 @@ Summarized; evidence in the [review §3.3](./docs/ARCHITECTURE_REVIEW.md): no au
 ## 12. Reading order for new contributors
 
 1. [README.md](./README.md) — quickstart + canonical service table
-2. This document — how the system fits together
-3. [ENGINEERING_STANDARDS.md](./docs/ENGINEERING_STANDARDS.md) — the rules (esp. §3 determinism, §10 docs)
-4. [ROADMAP.md](./docs/ROADMAP.md) — what's being built next and why
-5. `packages/shared-types` + `packages/game-configs` — the two SSOT source files
-6. The README of whichever package you're touching
+2. This document — how the system fits together *today*
+3. [FOUNDATION.md](./docs/FOUNDATION.md) — where it is going (the framework everything is migrating onto)
+4. [ENGINEERING_STANDARDS.md](./docs/ENGINEERING_STANDARDS.md) — the rules (esp. §3 determinism, §10 docs)
+5. [ROADMAP.md](./docs/ROADMAP.md) — what's being built next and why
+6. `packages/shared-types` + `packages/game-configs` — the two SSOT source files
+7. The README of whichever package you're touching
