@@ -138,3 +138,48 @@ Adopt the phased plan in [ROADMAP.md](./ROADMAP.md):
 - **P2 — Scale (metric-gated):** dynamic room routing, delta/interest-managed state sync, and an explicit lockstep-vs-server-authoritative decision — **only after P1 metrics show real load**.
 
 One architectural decision needs an owner: the engines were built for input-lockstep, but the runtime is server-authoritative full-state broadcast. Both are viable; running half of each (deterministic engines + full-state JSON) pays the costs of both and collects the benefits of neither. See ROADMAP P2.3.
+
+---
+
+## 7. Addendum — second-pass review (2026-07-02)
+
+A follow-up review of the same commit range (all F-01…F-26 code defects re-verified as still present; the intervening PR #5 changed documentation only). This pass examined execution paths end-to-end and found **14 additional findings**, two of them more severe than anything in §3. Same severity vocabulary. The remediation plan for everything below is the rewritten [ROADMAP.md](./ROADMAP.md) (Phases 0–2) and the target design in [FOUNDATION.md](./FOUNDATION.md).
+
+### 7.1 New critical findings
+
+| ID | Sev | Finding | Evidence |
+|----|-----|---------|----------|
+| **F-27** | Critical | **Real-time rooms can never start (WAITING deadlock).** The zombie/aoe/sc tick loops run only while `state.status === 'PLAYING'`, but status flips to `PLAYING` only *inside* `engine.update()` when the queued JOIN input is processed — and `engine.update()` is only ever called *by* the tick loop. The JOIN pushed in the WS `open` handler is never drained. No explicit start message exists anywhere. Uno escapes only because its worker calls `engine.update` synchronously in `open`. This supersedes F-20's assumption that "SC/zombie start with 1 player" — they start never. | tick gate: `game-zombie/src/index.ts:20`, `game-rts-aoe:18`, `game-rts-sc:18` · status flip: `game-logic-zombie:43-44`, `game-logic-aoe:77`, `game-logic-starcraft:63` · JOIN queued-not-processed: `game-zombie:68`, `game-rts-aoe:65`, `game-rts-sc:65` · uno exception: `game-uno:58` |
+| **F-28** | Critical | **Deployed topology cannot run four games.** `docker-compose.yml` runs all four workers from the *same* image `ascii-game-server:latest`, differing only by `WORKER_PORT` env — but the workers are four distinct apps with different engines, and **no Dockerfile exists in the repository**. As written, at most one game's code can be listening behind the four routed ports. F-26 noted port/cpuset drift but not this. | `docker-compose.yml:59,72,85,98` · no `Dockerfile*` anywhere in repo |
+| **F-29** | Critical | **StarCraft client crashes on sprite init.** `ScSpriteCache` is a static-only class (no cache-accepting constructor, no instance `preRenderAll()`), but the join page instantiates it and calls `preRenderAll()` → `TypeError`. Even if guarded, its sprites are registered in a private static map that `renderer.drawSprite()` never reads, so SC entities would render nothing. Distinct from F-02. | `apps/web-portal/app/join/[roomCode]/page.tsx:163-164` · `packages/ascii-renderer/src/sc/ScSpriteCache.ts` |
+
+### 7.2 New high findings
+
+| ID | Sev | Finding | Evidence |
+|----|-----|---------|----------|
+| **F-30** | High | **Home page routes to the wrong games.** Its card ids (`'aoe'`, `'starcraft'`, `'zombie'`, `'uno'`) do not match the registry ids (`aoe-1`, `starcraft-1`, `zombie-invasion`), and the join page's id switch falls through to Uno for unknown ids — so every non-Uno card silently loads Uno. Only Uno is reachable from the home page. | `apps/home-page/app/page.tsx:16-21` · fallback: `app/join/[roomCode]/page.tsx:56-59` |
+| **F-31** | High | **Purity contract violated by 3 of 4 engines.** `update()` mutates the input state in place (`const nextState = currentState`) in zombie/aoe/sc. The `IGameEngine` reducer contract (return a state) is honored in letter only; snapshot/rollback/golden-master testing is impossible without external deep-cloning. Uno alone deep-clones. | `game-logic-zombie:31` · `game-logic-aoe:49` · `game-logic-starcraft:31` · uno clone: `game-logic-uno:68` |
+| **F-32** | High | **Engine singletons + unserialized RNG.** Each worker instantiates **one** engine shared by all rooms, and engines hold per-room mutable instance state (`this.prng` set in `initialize` — a second room overwrites the first's; zombie's `this.flowField`/`this.tempVec`). PRNG position is never carried in `TState`, so `serializeState`/Redis snapshots cannot restore it (any future randomness in `update()` desyncs on catch-up, undermining the F-08/F-09 protocol). `initialize(config)` ignores the config entirely — seed and maxPlayers are unused; a **fourth** hardcoded seed exists that F-20 missed (aoe = 9999). | singletons: `game-zombie/src/index.ts:9`, `game-rts-sc:9` · instance state: `game-logic-aoe:8`, `game-logic-starcraft:5,8`, `game-logic-zombie:5-12` · aoe seed: `game-rts-aoe/src/index.ts:61` |
+| **F-33** | High | **The balance registry is structurally unreachable.** No `game-logic-*` package depends on `@ascii-game/game-configs`, and `GameRoomConfig` has no balance field — so `balanceSheet` values *cannot* reach any engine. The zombie 500-vs-5000 divergence (F-20) is one instance of a class: zombie `heroMoveSpeed` 1500 hardcoded vs 2000 configured; zombie spawn ≈1000 ms vs `zombieSpawnIntervalMs: 5000`; SC balanceSheet is `{}` while its engine hardcodes base/marine/mutalisk/minerals; all three AoE config keys are dead (no gather logic, CLUBMAN never spawned). | `packages/game-logic-*/package.json` (deps) · `shared-types/src/index.ts:4-9` · `game-logic-zombie:50-51,58` · `game-configs:44-48,58-62` |
+| **F-34** | High | **Disconnects leak state everywhere.** The WS `close` path only removes the socket from the connection set: the player is never removed from game state (ghost heroes/hands persist), the Redis `players` count is never decremented, `activeRooms` entries are never deleted when empty, and no code ever deletes `room:*:metadata` keys — so the keyspace that F-17 scans grows without bound. | all four workers' `close` handlers · `core-socket/src/index.ts:26-36` |
+| **F-35** | High | **Zombie rate limit is a permanent lockout.** The counter map is cleared only inside the tick loop, which (per F-27) never runs while a room is stuck in WAITING — but `message()` increments unconditionally. After 5 messages a player is dropped forever with no reset path. Compounds F-14. | `game-zombie/src/index.ts:25` (clear, unreachable) · `:79-84` (check/increment) |
+
+### 7.3 New medium/low findings
+
+| ID | Sev | Finding | Evidence |
+|----|-----|---------|----------|
+| **F-36** | Medium | **Uno's rules are largely unimplemented.** (a) Card effects: SKIP/REVERSE/DRAW_2/WILD_DRAW_4 only advance the turn; REVERSE never flips `direction`; no forced draws (`drawPenaltyCount`/`wildPenaltyCount` config unused). (b) No discard legality: any card the player owns is playable regardless of color/value match. (c) Soft-lock: `ACT_DRAW` on an empty draw pile does nothing *and* the turn does not advance; there is no reshuffle of the discard pile. Positive correction to earlier assumptions: win detection **does** exist. | effects: `game-logic-uno:96-112` · legality: `:59-64` · soft-lock: `:88-95` · win check: `:108-111` |
+| **F-37** | Medium | **Unvalidated movement magnitude / no bounds.** Zombie hero movement is `hero.x += input.dirX * 1500` with `dirX` an unvalidated client-supplied number (F-13) — arbitrary teleportation; no engine clamps any entity to `mapDimensions`. | `game-logic-zombie:50-51` |
+| **F-38** | Medium | The Uno worker does **not** force `input.playerId` from the socket identity (the three real-time workers do) — within-room impersonation is possible independently of F-11. | `game-uno/src/index.ts` message handler vs `game-zombie:76`, `game-rts-aoe:71`, `game-rts-sc:71` |
+| **F-39** | Low | The client's rAF render-loop effect lists per-tick state in its dependency array, so the loop is torn down and re-created up to 30×/s. It should mount once and read refs. | `app/join/[roomCode]/page.tsx:168-350` (deps at `:350`) |
+| **F-40** | Low | `window.gameWs` global is the input transport; the zombie keyboard effect works only by accident of effect ordering + ref mutation. Fragile foundation for any generic client shell. | `page.tsx:34,145,365` · `:30-49` |
+
+### 7.4 Scope corrections to §3
+
+- F-13: the Uno worker's `catch` **does** log (`console.error`) — the empty-catch pattern is zombie/aoe/sc (and the client page).
+- F-15: ports are duplicated in **five** places, not four (lobby map, worker defaults, docker-compose, client page, `infra/scripts/load-test.ts:7`).
+- F-20: four hardcoded seeds, not three (uno 12345, zombie 1234, sc 777, **aoe 9999**).
+
+### 7.5 Revised risk picture
+
+F-27/F-28 change the §5 headline: **"player cannot complete a session" is certain today for all four games in production and for the three real-time games even in local dev** (Uno remains dev-playable once F-01/F-02 are patched). The remediation ordering stands, with Phase 0 of the rewritten [ROADMAP.md](./ROADMAP.md) absorbing the new criticals, and the structural causes (copy-paste workers, no framework layer, decorative SSOT) addressed by the foundation redesign in [FOUNDATION.md](./FOUNDATION.md).
