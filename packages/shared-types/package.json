@@ -4,6 +4,13 @@
   "description": "Single Source of Truth cho toàn bộ Interface, Type và Dữ liệu truyền tải qua mạng",
   "main": "src/index.ts",
   "scripts": {
-    "lint": "eslint src/"
+    "lint": "eslint src/",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "@ascii-game/typescript-config": "workspace:*",
+    "eslint": "^8.57.0",
+    "@ascii-game/eslint-config": "workspace:*"
   }
 }

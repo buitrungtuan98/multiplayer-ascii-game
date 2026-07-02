@@ -1,6 +1,8 @@
 import { serve } from "bun";
 import { CoreSocketManager, SocketData } from "@ascii-game/core-socket";
-import { AoeGameEngine, AoeGameState, AoeInput } from "@ascii-game/game-logic-aoe";
+import { AoeGameEngine } from "@ascii-game/game-logic-aoe";
+import { AoeGameState, AoeInput } from "@ascii-game/shared-types";
+import { PrometheusExporter } from "./telemetry";
 
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 const PORT = process.env.WORKER_PORT || 8083; // 8083 for AoE
@@ -62,7 +64,11 @@ serve<SocketData>({
          activeRooms.set(roomId, roomData);
       }
 
-      roomData.inputs.push({ type: 'JOIN', playerId });
+      // Apply JOIN synchronously: the tick loop only runs while PLAYING, so a queued
+      // JOIN could never be processed and rooms deadlocked in WAITING (F-27).
+      roomData.state = engine.update(roomData.state, [{ type: 'JOIN', playerId }], roomData.tick);
+      socketManager.broadcastToRoom(roomId, JSON.stringify({ type: 'STATE_SYNC', tick: roomData.tick, state: roomData.state }));
+      socketManager.syncRoomPlayers(roomId, socketManager.roomSize(roomId)).catch(e => console.error(e));
     },
     message(ws, message) {
       const { roomId, playerId } = ws.data;
@@ -76,11 +82,27 @@ serve<SocketData>({
               roomData.inputs.push(input);
            }
         }
-      } catch (e) {}
+      } catch (e) {
+        console.error(`[game-aoe] Dropped malformed message from ${playerId} in ${roomId}:`, e);
+      }
     },
     close(ws) {
           PrometheusExporter.metrics.game_connected_players--;
       socketManager.handleLeave(ws);
+      const { roomId, playerId } = ws.data;
+
+      const roomData = activeRooms.get(roomId);
+      if (roomData) {
+         roomData.state.players = roomData.state.players.filter(p => p.playerId !== playerId);
+         roomData.state.entities = roomData.state.entities.filter(e => e.ownerId !== playerId);
+      }
+
+      if (socketManager.roomSize(roomId) === 0) {
+         activeRooms.delete(roomId);
+         socketManager.deleteRoomKeys(roomId).catch(e => console.error(e));
+      } else {
+         socketManager.syncRoomPlayers(roomId, socketManager.roomSize(roomId)).catch(e => console.error(e));
+      }
     }
   }
 });

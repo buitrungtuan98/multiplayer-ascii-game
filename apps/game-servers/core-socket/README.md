@@ -2,7 +2,7 @@
 
 **Purpose** — Shared library (not a runnable service) used by every game worker under `apps/game-servers/`. It tracks WebSocket connections per room, broadcasts messages to a room, and persists/restores room state via Redis (`room:<id>:state`).
 
-**Status** — **Implemented.** Wired into all four game workers. It does not yet provide the per-connection rate limiting or token verification the security baseline assigns to this layer (see the [review](../../../docs/ARCHITECTURE_REVIEW.md)).
+**Status** — **Implemented.** Wired into all four game workers; since Phase 0 it also provides `roomSize`, `syncRoomPlayers` (mirrors the live socket count into room metadata), and `deleteRoomKeys` (room GC on last disconnect — F-34). It does not yet provide the per-connection rate limiting or token verification the security baseline assigns to this layer (see the [review](../../../docs/ARCHITECTURE_REVIEW.md)).
 
 **Public API / Endpoints** — exports from `src/index.ts`:
 

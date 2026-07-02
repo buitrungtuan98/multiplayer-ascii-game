@@ -1,6 +1,8 @@
 import { serve } from "bun";
 import { CoreSocketManager, SocketData } from "@ascii-game/core-socket";
-import { ZombieGameEngine, ZombieGameState, ZombieInput } from "@ascii-game/game-logic-zombie";
+import { ZombieGameEngine } from "@ascii-game/game-logic-zombie";
+import { ZombieGameState, ZombieInput } from "@ascii-game/shared-types";
+import { PrometheusExporter } from "./telemetry";
 
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 const PORT = process.env.WORKER_PORT || 8082; // 8082 for Zombie
@@ -15,6 +17,11 @@ const playerCmdCount: Map<string, number> = new Map();
 
 const TICK_RATE_MS = 33.3; // 30Hz
 
+// Rate-limit window is wall-clock, not tick-coupled: the tick loop only runs while
+// PLAYING, so clearing there permanently locked out players who sent >5 messages
+// in the lobby (F-35).
+setInterval(() => playerCmdCount.clear(), 1000);
+
 setInterval(() => {
   for (const [roomId, roomData] of activeRooms.entries()) {
      if (roomData.state.status === 'PLAYING') {
@@ -22,7 +29,6 @@ setInterval(() => {
         roomData.tick++;
 
         roomData.inputs = [];
-        playerCmdCount.clear(); // Reset rate limit each tick
 
         socketManager.broadcastToRoom(roomId, JSON.stringify({ type: 'STATE_SYNC', tick: roomData.tick, state: roomData.state }));
 
@@ -65,7 +71,11 @@ serve<SocketData>({
          activeRooms.set(roomId, roomData);
       }
 
-      roomData.inputs.push({ type: 'JOIN', playerId });
+      // Apply JOIN synchronously: the tick loop only runs while PLAYING, so a queued
+      // JOIN could never be processed and rooms deadlocked in WAITING (F-27).
+      roomData.state = engine.update(roomData.state, [{ type: 'JOIN', playerId }], roomData.tick);
+      socketManager.broadcastToRoom(roomId, JSON.stringify({ type: 'STATE_SYNC', tick: roomData.tick, state: roomData.state }));
+      socketManager.syncRoomPlayers(roomId, socketManager.roomSize(roomId)).catch(e => console.error(e));
     },
     message(ws, message) {
       const { roomId, playerId } = ws.data;
@@ -89,11 +99,26 @@ serve<SocketData>({
               roomData.inputs.push(input);
            }
         }
-      } catch (e) {}
+      } catch (e) {
+        console.error(`[game-zombie] Dropped malformed message from ${playerId} in ${roomId}:`, e);
+      }
     },
     close(ws) {
           PrometheusExporter.metrics.game_connected_players--;
       socketManager.handleLeave(ws);
+      const { roomId, playerId } = ws.data;
+
+      const roomData = activeRooms.get(roomId);
+      if (roomData) {
+         roomData.state.heroes = roomData.state.heroes.filter(h => h.id !== playerId);
+      }
+
+      if (socketManager.roomSize(roomId) === 0) {
+         activeRooms.delete(roomId);
+         socketManager.deleteRoomKeys(roomId).catch(e => console.error(e));
+      } else {
+         socketManager.syncRoomPlayers(roomId, socketManager.roomSize(roomId)).catch(e => console.error(e));
+      }
     }
   }
 });

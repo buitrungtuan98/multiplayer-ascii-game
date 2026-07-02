@@ -2,7 +2,7 @@
 
 **Purpose** — Canvas 2D rendering engine for ASCII sprites, used by the browser clients to draw game scenes without creating DOM nodes. Pre-renders text sprites to offscreen canvases (sprite caching) and composites them onto a foreground layer over a cached background layer. Pure TypeScript, no React; requires a browser environment (Canvas API).
 
-**Status** — Implemented. The renderer itself works, but note two open findings: the web-portal client calls a `clear()` method that **does not exist** on `AsciiRenderer` (only `clearForeground()` / `clearBackground()` do), crashing the Uno and Zombie render loops — see [F-02](../../docs/ARCHITECTURE_REVIEW.md); and `src/index.ts` contains a duplicate `export * from "./sc/ScSpriteCache"` line — see [F-10](../../docs/ARCHITECTURE_REVIEW.md).
+**Status** — Implemented. The client now calls `clearForeground()` (F-02 fixed), the duplicate `ScSpriteCache` export is removed (F-10), and `ScSpriteCache` was rewritten as an instance class over the shared `AsciiSpriteCache` — it previously used a private static canvas map the renderer never read, crashing StarCraft sessions ([F-29](../../docs/ARCHITECTURE_REVIEW.md)).
 
 **Public API / Endpoints**
 - `AsciiSpriteCache` — `preRender(id, text, color, font?)`, `getSprite(id)`; caches text rendered to `HTMLCanvasElement`s.

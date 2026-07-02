@@ -1,6 +1,8 @@
 import { serve } from "bun";
 import { CoreSocketManager, SocketData } from "@ascii-game/core-socket";
-import { UnoGameEngine, UnoGameState, UnoInput } from "@ascii-game/game-logic-uno";
+import { UnoGameEngine } from "@ascii-game/game-logic-uno";
+import { UnoGameState, UnoInput } from "@ascii-game/shared-types";
+import { PrometheusExporter } from "./telemetry";
 
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 const PORT = process.env.WORKER_PORT || 8081;
@@ -61,6 +63,7 @@ const server = serve<SocketData>({
 
       await socketManager.pushStateToRedis(roomId, state);
       socketManager.broadcastToRoom(roomId, JSON.stringify({ type: 'STATE_UPDATE', state }));
+      socketManager.syncRoomPlayers(roomId, socketManager.roomSize(roomId)).catch(e => console.error(e));
     },
     async message(ws, message) {
       const { roomId, playerId } = ws.data;
@@ -82,6 +85,27 @@ const server = serve<SocketData>({
     close(ws) {
           PrometheusExporter.metrics.game_connected_players--;
       socketManager.handleLeave(ws);
+      const { roomId, playerId } = ws.data;
+
+      // Only remove players before the game starts; mid-game leave handling for a
+      // turn-based game (turn index, hand ownership) is deferred to the Phase-1 runtime.
+      const state = activeRooms.get(roomId);
+      if (state && state.status === 'WAITING') {
+         const idx = state.players.findIndex(p => p.playerId === playerId);
+         if (idx !== -1) {
+            const [leaver] = state.players.splice(idx, 1);
+            state.drawPile.unshift(...leaver.hand); // return cards so the deck is not depleted
+            socketManager.pushStateToRedis(roomId, state).catch(e => console.error(e));
+            socketManager.broadcastToRoom(roomId, JSON.stringify({ type: 'STATE_UPDATE', state }));
+         }
+      }
+
+      if (socketManager.roomSize(roomId) === 0) {
+         activeRooms.delete(roomId);
+         socketManager.deleteRoomKeys(roomId).catch(e => console.error(e));
+      } else {
+         socketManager.syncRoomPlayers(roomId, socketManager.roomSize(roomId)).catch(e => console.error(e));
+      }
     },
   },
 });

@@ -65,7 +65,7 @@ export default function JoinRoom({ params }: { params: { roomCode: string } }) {
     if (!myPlayerId) myPlayerId = 'p_' + (Date.now() % 9999);
     setPlayerId(myPlayerId);
 
-    const wsUrl = \`ws://localhost:\${workerPort}/ws-connect?room=\${params.roomCode}&player=\${myPlayerId}\`;
+    const wsUrl = `ws://localhost:${workerPort}/ws-connect?room=${params.roomCode}&player=${myPlayerId}`;
     const ws = new WebSocket(wsUrl);
 
     ws.onopen = () => setStatusText('KẾT NỐI THÀNH CÔNG. ĐANG CHỜ ĐỒNG BỘ STATE...');
@@ -74,7 +74,7 @@ export default function JoinRoom({ params }: { params: { roomCode: string } }) {
       try {
         const data = JSON.parse(event.data);
         if (data.type === "PING") {
-            ws.current?.send(JSON.stringify({ cmd: "PONG" }));
+            ws.send(JSON.stringify({ cmd: "PONG" }));
             return;
         }
         if (data.type === "DESYNC_DETECTED") {
@@ -85,19 +85,19 @@ export default function JoinRoom({ params }: { params: { roomCode: string } }) {
         if (data.type === 'STATE_UPDATE' || data.type === 'STATE_SYNC') {
            if (gameType.current === 'uno') {
               setGameStateUno(data.state);
-              setStatusText(\`ĐANG TRONG TRẬN... (\${data.state.players?.length || 0} Players)\`);
+              setStatusText(`ĐANG TRONG TRẬN... (${data.state.players?.length || 0} Players)`);
            } else if (gameType.current === 'zombie') {
               prevStateRef.current = targetStateRef.current || data.state;
               targetStateRef.current = data.state;
               lerpStartMs.current = performance.now();
               setGameStateZombie(data.state);
-              setStatusText(\`ZOMBIE INVASION! Wave: \${data.state.wave} | Ticks: \${data.tick}\`);
+              setStatusText(`ZOMBIE INVASION! Wave: ${data.state.wave} | Ticks: ${data.tick}`);
            } else if (gameType.current === 'aoe') {
               prevStateRef.current = targetStateRef.current || data.state;
               targetStateRef.current = data.state;
               lerpStartMs.current = performance.now();
               setGameStateAoe(data.state);
-              setStatusText(\`AGE OF EMPIRES | Ticks: \${data.tick}\`);
+              setStatusText(`AGE OF EMPIRES | Ticks: ${data.tick}`);
 
               if (rendererRef.current && rendererRef.current.getBackgroundDirty()) {
                  rendererRef.current.clearBackground();
@@ -119,7 +119,7 @@ export default function JoinRoom({ params }: { params: { roomCode: string } }) {
               targetStateRef.current = data.state;
               lerpStartMs.current = performance.now();
               setGameStateSc(data.state);
-              setStatusText(\`STARCRAFT UNIVERSE | Ticks: \${data.tick}\`);
+              setStatusText(`STARCRAFT UNIVERSE | Ticks: ${data.tick}`);
 
               if (rendererRef.current && rendererRef.current.getBackgroundDirty()) {
                  rendererRef.current.clearBackground();
@@ -138,7 +138,9 @@ export default function JoinRoom({ params }: { params: { roomCode: string } }) {
               }
            }
         }
-      } catch(e) {}
+      } catch(e) {
+        console.error('Failed to process server message:', e);
+      }
     };
 
     ws.onclose = () => setStatusText('MẤT KẾT NỐI TỚI GAME WORKER!');
@@ -176,7 +178,7 @@ export default function JoinRoom({ params }: { params: { roomCode: string } }) {
     const loop = (timeMs: number) => {
       if (gameType.current === 'uno') {
          if (gameStateUno) {
-            renderer.clear();
+            renderer.clearForeground();
             const unoCache = cacheRef.current;
             gameStateUno.players.forEach(p => p.hand.forEach(c => unoCache.preRenderCard(c.id, c.color, c.value)));
             if (gameStateUno.discardPile.length > 0) {
@@ -186,7 +188,7 @@ export default function JoinRoom({ params }: { params: { roomCode: string } }) {
             const ctx = canvas.getContext('2d')!;
             ctx.fillStyle = '#00AA00';
             ctx.font = '12px "JetBrains Mono"';
-            ctx.fillText(\`ROOM: \${params.roomCode} | STATUS: \${gameStateUno.status} | TURN: Player \${gameStateUno.currentTurnIndex}\`, 20, 20);
+            ctx.fillText(`ROOM: ${params.roomCode} | STATUS: ${gameStateUno.status} | TURN: Player ${gameStateUno.currentTurnIndex}`, 20, 20);
             const centerX = canvas.width / 2;
             const centerY = canvas.height / 2;
             renderer.drawSprite('CARD_BACK', centerX - 80, centerY - 40);
@@ -198,7 +200,7 @@ export default function JoinRoom({ params }: { params: { roomCode: string } }) {
             if (myState) {
               const isMyTurn = (gameStateUno.players[gameStateUno.currentTurnIndex]?.playerId === playerId);
               ctx.fillStyle = isMyTurn ? '#33FF33' : '#00AA00';
-              ctx.fillText(\`BÀI CỦA BẠN (LƯỢT CỦA BẠN: \${isMyTurn ? 'CÓ' : 'KHÔNG'})\`, 20, canvas.height - 120);
+              ctx.fillText(`BÀI CỦA BẠN (LƯỢT CỦA BẠN: ${isMyTurn ? 'CÓ' : 'KHÔNG'})`, 20, canvas.height - 120);
               myState.hand.forEach((card, idx) => {
                 renderer.drawSprite(card.id, 20 + idx * 45, canvas.height - 100);
               });
@@ -207,14 +209,14 @@ export default function JoinRoom({ params }: { params: { roomCode: string } }) {
             opponents.forEach((opp, oIdx) => {
               const isOppTurn = (gameStateUno.players[gameStateUno.currentTurnIndex]?.playerId === opp.playerId);
               ctx.fillStyle = isOppTurn ? '#FF3333' : '#AA0000';
-              ctx.fillText(\`PLAYER: \${opp.playerId} (\${opp.hand.length} lá)\`, 20, 50 + (oIdx * 90));
+              ctx.fillText(`PLAYER: ${opp.playerId} (${opp.hand.length} lá)`, 20, 50 + (oIdx * 90));
               for(let i=0; i < opp.hand.length; i++) renderer.drawSprite('CARD_BACK', 20 + i*20, 70 + (oIdx*90));
             });
          }
       }
       else if (gameType.current === 'zombie') {
          if (prevStateRef.current && targetStateRef.current && cacheRef.current) {
-            renderer.clear();
+            renderer.clearForeground();
             const zCache = cacheRef.current;
             const elapsedMs = performance.now() - lerpStartMs.current;
             const tLerp = Math.min(1000, Math.floor((elapsedMs / 33.3) * 1000));
@@ -248,7 +250,7 @@ export default function JoinRoom({ params }: { params: { roomCode: string } }) {
                const ctx = canvas.getContext('2d')!;
                ctx.fillStyle = '#33FF33';
                ctx.font = '10px "JetBrains Mono"';
-               ctx.fillText(\`HP: \${hTarget.hp}\`, drawX, drawY - 10);
+               ctx.fillText(`HP: ${hTarget.hp}`, drawX, drawY - 10);
             });
          }
       }
@@ -284,7 +286,7 @@ export default function JoinRoom({ params }: { params: { roomCode: string } }) {
                   ctx.fillStyle = '#FF3333';
                }
                ctx.font = '10px "JetBrains Mono"';
-               ctx.fillText(\`[\${entTarget.type}]\`, tempVec.x + camX, tempVec.y + camY - 10);
+               ctx.fillText(`[${entTarget.type}]`, tempVec.x + camX, tempVec.y + camY - 10);
             });
          }
       }
@@ -337,7 +339,7 @@ export default function JoinRoom({ params }: { params: { roomCode: string } }) {
                   ctx.fillStyle = '#FF3333';
                }
                ctx.font = '10px "JetBrains Mono"';
-               ctx.fillText(\`[\${entTarget.type}]\`, tempVec.x + camX, tempVec.y + camY - 10);
+               ctx.fillText(`[${entTarget.type}]`, tempVec.x + camX, tempVec.y + camY - 10);
             });
          }
       }

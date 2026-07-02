@@ -2,7 +2,7 @@
 
 **Purpose** — Next.js (App Router) game client. It talks to the lobby service to list/create rooms, opens a WebSocket to the game worker for the chosen room, and renders game state to HTML5 Canvas via `@ascii-game/ascii-renderer`.
 
-**Status** — **Partial.** Pages render and the lobby flow works locally, but known client defects remain: calls to a nonexistent `renderer.clear()` ([review F-02](../../docs/ARCHITECTURE_REVIEW.md)), heartbeat `PONG` is never actually sent ([F-03](../../docs/ARCHITECTURE_REVIEW.md)), the default lobby WS URL is broken so `NEXT_PUBLIC_LOBBY_WS_URL` must be set ([F-04](../../docs/ARCHITECTURE_REVIEW.md)), and worker URLs are hardcoded `ws://localhost:<port>`, which breaks behind the gateway ([F-19](../../docs/ARCHITECTURE_REVIEW.md)). The e2e spec asserts wrong text selectors and committed `playwright-report/` artifacts exist in the tree ([F-23](../../docs/ARCHITECTURE_REVIEW.md)).
+**Status** — **Partial.** The client compiles (it previously contained syntactically invalid escaped template literals — [F-42](../../docs/ARCHITECTURE_REVIEW.md)), renders, and plays all four games locally: `clearForeground()` is used (F-02 fixed), PONG is sent (F-03 fixed), and the lobby URLs have working dev defaults (F-04 fixed — `NEXT_PUBLIC_*` env vars are optional in dev). Still broken for production: worker URLs are hardcoded `ws://localhost:<port>` ([F-19](../../docs/ARCHITECTURE_REVIEW.md), ROADMAP 1.5). The e2e spec is quarantined pending a rewrite (F-23, ROADMAP 1.8).
 
 **Public API / Endpoints** — routes:
 

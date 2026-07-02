@@ -5,8 +5,21 @@ import { Terminal, Globe, Server, Lock } from 'lucide-react';
 import { AsciiBox, AsciiButton } from '@ascii-game/ui-ascii';
 import { RoomMetadata } from '@ascii-game/shared-types';
 
-const LOBBY_API_URL = process.env.NEXT_PUBLIC_LOBBY_API_URL || '/api-lobby';
-const LOBBY_WS_URL = process.env.NEXT_PUBLIC_LOBBY_WS_URL || 'wss://${window.location.host}/api-lobby/ws';
+// Computed lazily (client-side only): the old module-scope default was a single-quoted
+// '${window.location.host}' literal that never interpolated (F-04), and '/api-lobby'
+// only exists behind nginx — in dev the lobby listens on localhost:8080 directly.
+function getLobbyApiUrl(): string {
+  if (process.env.NEXT_PUBLIC_LOBBY_API_URL) return process.env.NEXT_PUBLIC_LOBBY_API_URL;
+  if (process.env.NODE_ENV === 'development') return 'http://localhost:8080';
+  return `${window.location.protocol}//${window.location.host}/api-lobby`;
+}
+
+function getLobbyWsUrl(): string {
+  if (process.env.NEXT_PUBLIC_LOBBY_WS_URL) return process.env.NEXT_PUBLIC_LOBBY_WS_URL;
+  if (process.env.NODE_ENV === 'development') return 'ws://localhost:8080';
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}/api-lobby`;
+}
 
 export default function Lobby({ params }: { params: { gameId: string } }) {
   const [playerName, setPlayerName] = useState('Guest_' + (Date.now() % 9999));
@@ -22,7 +35,7 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
   }, []);
 
   useEffect(() => {
-    const wsUrl = `${LOBBY_WS_URL}/ws-lobby?gameId=${params.gameId}`;
+    const wsUrl = `${getLobbyWsUrl()}/ws-lobby?gameId=${params.gameId}`;
     const ws = new WebSocket(wsUrl);
 
     ws.onopen = () => {
@@ -36,7 +49,7 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
           setPublicRooms(data.rooms);
           setLoadingRooms(false);
         } else if (data.type === 'ROOMS_UPDATED') {
-          const res = await fetch(`${LOBBY_API_URL}/api/rooms?gameId=${params.gameId}`);
+          const res = await fetch(`${getLobbyApiUrl()}/api/rooms?gameId=${params.gameId}`);
           if (res.ok) {
             const rooms = await res.json();
             setPublicRooms(rooms);
@@ -60,7 +73,7 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
     setErrorMsg('');
 
     try {
-      const res = await fetch(`${LOBBY_API_URL}/api/create-room`, {
+      const res = await fetch(`${getLobbyApiUrl()}/api/create-room`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

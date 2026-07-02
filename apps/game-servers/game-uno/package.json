@@ -5,7 +5,8 @@
   "description": "Engine điều phối phòng chơi game bài Uno ASCII (Xử lý lượt theo Turn-based)",
   "main": "src/index.ts",
   "scripts": {
-    "dev": "bun --watch src/index.ts"
+    "dev": "bun --watch src/index.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@ascii-game/shared-types": "workspace:*",
@@ -13,5 +14,10 @@
     "@ascii-game/game-logic-uno": "workspace:*",
     "ioredis": "^5.3.2",
     "@ascii-game/core-socket": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.4.0",
+    "@ascii-game/typescript-config": "workspace:*"
   }
 }

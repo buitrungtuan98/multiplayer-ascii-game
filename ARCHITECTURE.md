@@ -40,7 +40,7 @@ Service names below match `docker-compose.yml`. Ports and per-service details: s
                               redis-state-engine (in-memory only; --save "" --appendonly no)
 ```
 
-**Status: Partial.** The compose topology and tunnel design are implemented, but the gateway WS path is **Broken** in production: nginx's `/ws-connect/<port>` location proxies to `127.0.0.1:$port` instead of the worker containers, and the game client hardcodes `ws://localhost:<port>` — so gameplay currently works only when client and workers share a dev machine (review [F-19](./docs/ARCHITECTURE_REVIEW.md)). Fix scheduled as ROADMAP P1.4.
+**Status: Partial.** The compose topology and tunnel design are implemented, and since Phase 0 the four worker services build from the root `Dockerfile` (one Bun image; each service runs its game via `command` — F-28 fixed). Still **Broken** in production: the gateway WS path proxies to `127.0.0.1:$port` instead of the worker containers while the client hardcodes `ws://localhost:<port>` ([F-19](./docs/ARCHITECTURE_REVIEW.md)) — gameplay works in local dev only. Fix: ROADMAP 1.5. The `home-app` Next.js image still has no build definition (ROADMAP 1.8).
 
 **CPU pinning** (compose `cpuset`): Redis on core 0; nginx, home-app, and game-lobby on core 1; workers 1–4 on cores 2,3,2,3 — note workers 3/4 double-share cores with 1/2, a deviation from the original one-core-per-worker design (F-26).
 
@@ -90,7 +90,9 @@ There is no `/game/[gameId]` route in any app (the old architecture documented o
 
 **Honest limitations (all scheduled — see ROADMAP):**
 
-- Worker assignment is a **hardcoded `gameId → port` map** in the lobby, so every room of a game runs on one single-threaded process (F-15; dynamic Redis-registry routing is ROADMAP P2.1).
+- All workers now apply JOIN synchronously in the WS `open` handler (the F-27 start deadlock is fixed interim); games auto-start at their engine thresholds — there is still **no explicit start message or lobby phase**; the room FSM with a host `START` is [FOUNDATION.md §4.1](./docs/FOUNDATION.md) (ROADMAP 1.2).
+- Worker assignment is a **hardcoded `gameId → port` map** in the lobby, so every room of a game runs on one single-threaded process (F-15; dynamic Redis-registry routing is ROADMAP 2f).
+- Disconnect handling (since Phase 0): the leaver is removed from game state, `players` in room metadata mirrors the live socket count, and a room's Redis keys are deleted when its last socket closes (F-34 fixed). Mid-game Uno leaves keep their seat (deferred to the Phase-1 runtime).
 - Room listing runs `redis.keys()` — a full keyspace scan per request (F-17).
 - `playerId` is a client-supplied query parameter; **there is no authentication** (F-11; signed guest tokens are ROADMAP P1.1).
 - The lobby-page WebSocket URL default is a broken string literal, so the room browser requires `NEXT_PUBLIC_LOBBY_WS_URL` to be set (F-04) — **Broken** by default.
@@ -130,7 +132,7 @@ All four implement `IGameEngine<TState, TInput>` (`packages/shared-types`) as pu
 | Age of Empires | `game-logic-aoe` | RTS | Isometric projection via `core-math` `IsometricMath` |
 | StarCraft | `game-logic-starcraft` | RTS | 8-direction fixed-point movement |
 
-**Determinism caveats** (F-20, tightening scheduled P0.3/P0.5): `FixedPoint.mul/div` route through native float multiplication before flooring; `IsometricMath` uses floats internally; per-room seeds are currently hardcoded constants in the workers rather than issued per room; two hash implementations coexist (`core-math` FNV-1a is canonical per standards §3, `lockstep-engine`'s `Checksum` is a divergent approximation slated for retirement).
+**Determinism caveats** (F-20 + second-pass F-31/F-32/F-33; tightening scheduled ROADMAP 0.10/1.1): `FixedPoint.mul/div` route through native float multiplication before flooring; `IsometricMath` uses floats internally; per-room seeds are hardcoded constants in the workers (four of them) rather than issued per room; three of four engines mutate state in place despite the pure-reducer contract; engine singletons hold per-room state shared across all rooms; PRNG position is never serialized; no engine can read `game-configs` balance values (the registry is structurally unreachable); two hash implementations coexist (`core-math` FNV-1a is canonical per standards §3, `lockstep-engine`'s `Checksum` is a divergent approximation slated for retirement).
 
 ## 7. Data layer — *Implemented, ephemeral by design*
 
@@ -142,14 +144,14 @@ All four implement `IGameEngine<TState, TInput>` (`packages/shared-types`) as pu
 
 `packages/ascii-renderer`: a main canvas plus an offscreen background canvas. Static terrain is drawn once to the background; `clearForeground()` restores the frame by blitting the cached background in one `drawImage` call; entities are drawn from a sprite cache of pre-rendered character glyphs (`AsciiSpriteCache.preRender` → `drawSprite`). Per-game sprite sets live in subfolders (`uno/`, `zombie/`, `aoe/`, `sc/`). Fonts are monospace (JetBrains Mono). Known client-side defect: two render paths call a nonexistent `renderer.clear()` (F-02).
 
-## 9. Observability — *Broken*
+## 9. Observability — *Partial*
 
-Each worker exposes `/metrics` (Prometheus text format) via `src/telemetry.ts`, tracking rooms, players, tick latency, desync count, and heap. **Currently every worker references `PrometheusExporter` without importing it, so metrics and WS open/close handlers throw** (F-01 — first item in ROADMAP P0.1). Logging follows a single-line JSON-to-stdout convention, hand-assembled per service today (shared helper scheduled P1.6).
+Each worker exposes `/metrics` (Prometheus text format) via `src/telemetry.ts` (F-01 fixed — the exporter is imported and the endpoint responds). The metric set is basic (connected players; rooms/tick-latency gauges not yet wired) and `telemetry.ts` is still four duplicated copies — consolidation into the shared runtime is ROADMAP 1.2. Logging follows a single-line JSON-to-stdout convention, hand-assembled per service today.
 
-## 10. CI/CD — *Broken*
+## 10. CI/CD — *Partial*
 
-- `.github/workflows/ci-cd.yml`: install (pnpm+Bun) → `pnpm test` → e2e → build. **Cannot pass**: no `test` script exists anywhere, and the e2e step is malformed YAML (F-21). Repair is ROADMAP P0.2.
-- `.github/workflows/deploy.yml`: on push to main, SSH to the VPS, `git reset --hard`, `docker compose down && up -d --build`. Unpinned action, guaranteed downtime, no health check or rollback (F-24). Hardening is ROADMAP P1.5.
+- `.github/workflows/ci-cd.yml`: `install → typecheck → lint → test → build`, every stage real (F-21/F-22 fixed): 16 workspaces typecheck, real `next lint` in both apps, unit + golden-master suites in core-math and all four engines. Playwright E2E is quarantined until rewritten (F-23; ROADMAP 1.8).
+- `.github/workflows/deploy.yml`: still **Broken by design** — on push to main, SSH to the VPS, `git reset --hard`, `docker compose down && up -d --build`; unpinned action, guaranteed downtime, no health check or rollback (F-24). Hardening is ROADMAP 1.8.
 - Local dev entry points: `pnpm dev` (turbo), `start_app.sh` (launches SC worker + lobby + portal with logs/pids), `docker compose up` for the full stack. See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ## 11. Security posture — *Broken for production use*
@@ -159,8 +161,9 @@ Summarized; evidence in the [review §3.3](./docs/ARCHITECTURE_REVIEW.md): no au
 ## 12. Reading order for new contributors
 
 1. [README.md](./README.md) — quickstart + canonical service table
-2. This document — how the system fits together
-3. [ENGINEERING_STANDARDS.md](./docs/ENGINEERING_STANDARDS.md) — the rules (esp. §3 determinism, §10 docs)
-4. [ROADMAP.md](./docs/ROADMAP.md) — what's being built next and why
-5. `packages/shared-types` + `packages/game-configs` — the two SSOT source files
-6. The README of whichever package you're touching
+2. This document — how the system fits together *today*
+3. [FOUNDATION.md](./docs/FOUNDATION.md) — where it is going (the framework everything is migrating onto)
+4. [ENGINEERING_STANDARDS.md](./docs/ENGINEERING_STANDARDS.md) — the rules (esp. §3 determinism, §10 docs)
+5. [ROADMAP.md](./docs/ROADMAP.md) — what's being built next and why
+6. `packages/shared-types` + `packages/game-configs` — the two SSOT source files
+7. The README of whichever package you're touching
