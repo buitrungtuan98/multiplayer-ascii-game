@@ -1,5 +1,5 @@
 import { IGameEngine, GameRoomConfig, PlayerMetadata, UnoGameState, UnoInput, UnoCard, CardColor, CardValue } from "@ascii-game/shared-types";
-import { PRNG, FixedPoint } from "@ascii-game/core-math";
+import { PRNG } from "@ascii-game/core-math";
 
 export class UnoGameEngine implements IGameEngine<UnoGameState, UnoInput> {
   private generateDeck(): UnoCard[] {
@@ -32,7 +32,7 @@ export class UnoGameEngine implements IGameEngine<UnoGameState, UnoInput> {
 
   public initialize(config: GameRoomConfig): UnoGameState {
     const prng = new PRNG(config.seed);
-    let deck = this.shuffle(this.generateDeck(), prng);
+    const deck = this.shuffle(this.generateDeck(), prng);
 
     return {
       status: 'WAITING',
@@ -64,7 +64,7 @@ export class UnoGameEngine implements IGameEngine<UnoGameState, UnoInput> {
     return true;
   }
 
-  public update(currentState: UnoGameState, batchInputs: UnoInput[], currentTick: number): UnoGameState {
+  public update(currentState: UnoGameState, batchInputs: UnoInput[], _currentTick: number): UnoGameState {
     const nextState = JSON.parse(JSON.stringify(currentState)) as UnoGameState;
 
     for (const input of batchInputs) {
@@ -86,12 +86,22 @@ export class UnoGameEngine implements IGameEngine<UnoGameState, UnoInput> {
              }
           }
        } else if (input.type === 'ACT_DRAW') {
-          if (nextState.drawPile.length > 0) {
-             const pState = nextState.players.find(p => p.playerId === input.playerId);
-             if (pState) {
+          // Empty pile: refill from the discard pile (keeping only its top card) in
+          // reversed order — deterministic without a PRNG, which is not carried in
+          // state yet (proper reshuffle comes with PRNG-in-state, ROADMAP 1.1/2a).
+          if (nextState.drawPile.length === 0 && nextState.discardPile.length > 1) {
+             const topCard = nextState.discardPile.pop()!;
+             nextState.drawPile = nextState.discardPile.reverse();
+             nextState.discardPile = [topCard];
+          }
+          const pState = nextState.players.find(p => p.playerId === input.playerId);
+          if (pState) {
+             if (nextState.drawPile.length > 0) {
                 pState.hand.push(nextState.drawPile.pop()!);
-                nextState.currentTurnIndex = (nextState.currentTurnIndex + nextState.direction + nextState.players.length) % nextState.players.length;
              }
+             // The turn advances even when there is nothing to draw — a stalled draw
+             // previously deadlocked the game (F-36c).
+             nextState.currentTurnIndex = (nextState.currentTurnIndex + nextState.direction + nextState.players.length) % nextState.players.length;
           }
        } else if (input.type === 'ACT_DISCARD') {
           const playerIdx = nextState.currentTurnIndex;

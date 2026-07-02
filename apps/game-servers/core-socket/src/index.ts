@@ -44,6 +44,25 @@ export class CoreSocketManager {
     }
   }
 
+  public roomSize(roomId: string): number {
+    return this.connections.get(roomId)?.size ?? 0;
+  }
+
+  /** Mirror the live socket count into room metadata so the lobby browser stays truthful. */
+  public async syncRoomPlayers(roomId: string, count: number): Promise<void> {
+    const key = `room:${roomId}:metadata`;
+    if (await this.redis.exists(key)) {
+      await this.redis.hset(key, "players", String(count));
+      await this.redis.publish("lobby_updates", "update");
+    }
+  }
+
+  /** Room GC: drop metadata + state once the last socket leaves (keys must not outlive the room). */
+  public async deleteRoomKeys(roomId: string): Promise<void> {
+    await this.redis.del(`room:${roomId}:metadata`, `room:${roomId}:state`);
+    await this.redis.publish("lobby_updates", "update");
+  }
+
   public async pullStateFromRedis(roomId: string): Promise<any> {
     const stateStr = await this.redis.get(`room:${roomId}:state`);
     if (stateStr) {
