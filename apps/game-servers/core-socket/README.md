@@ -1,16 +1,26 @@
-# `@ascii-game/core-socket`
+# @ascii-game/core-socket
 
-## Tổng quan
-Lõi xử lý WebSocket (Handshake, Connection Lifecycle) dùng chung cho tất cả các Worker.
+**Purpose** — Shared library (not a runnable service) used by every game worker under `apps/game-servers/`. It tracks WebSocket connections per room, broadcasts messages to a room, and persists/restores room state via Redis (`room:<id>:state`).
 
-## Kiểu dữ liệu đặc thù
-(Chưa định nghĩa)
+**Status** — **Implemented.** Wired into all four game workers. It does not yet provide the per-connection rate limiting or token verification the security baseline assigns to this layer (see the [review](../../../docs/ARCHITECTURE_REVIEW.md)).
 
-## Tham số nghiệp vụ
-(Chưa định nghĩa)
+**Public API / Endpoints** — exports from `src/index.ts`:
 
-## Hướng dẫn Kiểm thử cục bộ
-Chưa cần test riêng.
+- `CoreSocketManager` — `handleJoin(ws)`, `handleLeave(ws)`, `broadcastToRoom(roomId, message)`, `pullStateFromRedis(roomId)`, `pushStateToRedis(roomId, state)`.
+- `SocketData` — `{ roomId, playerId }` interface attached to each Bun `ServerWebSocket`.
 
-## Nhật ký thay đổi
-- Khởi tạo package cấu trúc.
+**Usage**
+
+```ts
+import { CoreSocketManager, SocketData } from "@ascii-game/core-socket";
+
+const manager = new CoreSocketManager(process.env.REDIS_URL!);
+manager.handleJoin(ws); // in Bun's websocket.open
+manager.broadcastToRoom(ws.data.roomId, JSON.stringify(payload));
+```
+
+**Scripts**
+
+- `lint` — `eslint src/`
+
+**Links** — [root README](../../../README.md) · [ARCHITECTURE.md](../../../ARCHITECTURE.md) · [review findings](../../../docs/ARCHITECTURE_REVIEW.md) · `@ascii-game/shared-types` · `@ascii-game/game-configs`
