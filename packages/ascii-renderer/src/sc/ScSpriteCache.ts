@@ -1,40 +1,33 @@
+import { AsciiSpriteCache } from "../index";
+
 export class ScSpriteCache {
-  private static canvasMap = new Map<string, HTMLCanvasElement>();
+  private cache: AsciiSpriteCache;
 
-  public static initialize(): void {
-    if (this.canvasMap.size > 0) return;
-
-    // Cache Marine
-    const marineStr = " [M]\n /|\\\n / \\";
-    this.canvasMap.set("MARINE", this.createSprite(marineStr));
-
-    // Cache Mutalisk
-    const mutaStr = "  \~\_O>\n <_/";
-    this.canvasMap.set("MUTALISK", this.createSprite(mutaStr));
+  constructor(cache: AsciiSpriteCache) {
+    this.cache = cache;
   }
 
-  private static createSprite(ascii: string): HTMLCanvasElement {
-    const canvas = document.createElement("canvas");
-    canvas.width = 40;
-    canvas.height = 40;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return canvas;
+  public preRenderAll() {
+    // Iso background tile for the space map (drawn by the join page's background pass)
+    this.cache.preRender('ISO_SPACE',
+`   /\\
+  / .\\
+  \\  /
+   \\/   `, '#101040');
 
-    ctx.font = "14px 'Courier New', Courier, monospace";
-    ctx.fillStyle = "#00FF00";
-    ctx.textBaseline = "top";
+    this.cache.preRender('BASE',
+`  ____
+ /    \\
+ |[==]|
+ |____| `, '#AAAAFF');
 
-    const lines = ascii.split("\n");
-    let y = 0;
-    for (const line of lines) {
-      ctx.fillText(line, 0, y);
-      y += 14;
-    }
+    this.cache.preRender('MARINE',
+` [M]
+ /|\\
+ / \\  `, '#33FF33');
 
-    return canvas;
-  }
-
-  public static getSprite(type: string): HTMLCanvasElement | null {
-    return this.canvasMap.get(type) || null;
+    this.cache.preRender('MUTALISK',
+` ~_O>
+ <_/   `, '#FF33FF');
   }
 }

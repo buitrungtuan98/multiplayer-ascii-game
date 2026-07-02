@@ -1,8 +1,5 @@
 import { AsciiSpriteCache } from "../index";
 
-const UNO_CARD_WIDTH = 9;
-const UNO_CARD_HEIGHT = 5;
-
 // Định dạng ASCII thô của lá bài
 /*
  ┌───────┐

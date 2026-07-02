@@ -13,12 +13,20 @@ const ASCII_LOGO = `
          G A M E   U N I V E R S E
 `;
 
+// ids MUST match the GlobalGameRegistry keys in packages/game-configs — the join page
+// falls back to Uno for unknown ids, which made every non-Uno card load Uno (F-30).
 const games = [
-  { id: 'aoe', title: 'A.G.E OF EMPIRES', type: 'RTS Lockstep', status: 'ONLINE', ccu: 4512, desc: 'Xây dựng đế chế, khai thác tài nguyên gỗ/thịt và điều khiển nông dân trong thời gian thực trên bản đồ Isometric 2.5D.', maxPlayers: 8 },
-  { id: 'starcraft', title: 'STARCRAFT: SECTOR X', type: 'Sci-Fi RTS', status: 'BETA', ccu: 1205, desc: 'Chỉ huy binh đoàn Terran chống lại các hiểm họa vũ trụ. Quản lý tài nguyên khoáng sản (Minerals) và huấn luyện lính Marine.', maxPlayers: 8 },
-  { id: 'zombie', title: 'ZOMBIE INVASION', type: 'Co-op Survival', status: 'DEV', ccu: 342, desc: 'Phòng thủ căn cứ Bunker trước làn sóng Zombie ASCII vô tận. Sử dụng súng máy tầm xa tiêu diệt mục tiêu di động.', maxPlayers: 4 },
+  { id: 'aoe-1', title: 'A.G.E OF EMPIRES', type: 'RTS Lockstep', status: 'ONLINE', ccu: 4512, desc: 'Xây dựng đế chế, khai thác tài nguyên gỗ/thịt và điều khiển nông dân trong thời gian thực trên bản đồ Isometric 2.5D.', maxPlayers: 8 },
+  { id: 'starcraft-1', title: 'STARCRAFT: SECTOR X', type: 'Sci-Fi RTS', status: 'BETA', ccu: 1205, desc: 'Chỉ huy binh đoàn Terran chống lại các hiểm họa vũ trụ. Quản lý tài nguyên khoáng sản (Minerals) và huấn luyện lính Marine.', maxPlayers: 8 },
+  { id: 'zombie-invasion', title: 'ZOMBIE INVASION', type: 'Co-op Survival', status: 'DEV', ccu: 342, desc: 'Phòng thủ căn cứ Bunker trước làn sóng Zombie ASCII vô tận. Sử dụng súng máy tầm xa tiêu diệt mục tiêu di động.', maxPlayers: 4 },
   { id: 'uno', title: 'TERMINAL U.N.O', type: 'Board Game', status: 'ONLINE', ccu: 8432, desc: 'Game bài huyền thoại phiên bản Terminal cổ điển. Trải nghiệm rút bài, đánh bài đổi màu sắc trực quan qua Canvas.', maxPlayers: 10 }
 ];
+
+// The lobby route lives in the web-portal app (port 3001 in dev), not this app.
+function lobbyHref(gameId: string): string {
+  if (process.env.NODE_ENV === 'development') return `http://localhost:3001/lobby/${gameId}`;
+  return `/lobby/${gameId}`;
+}
 
 export default function Home() {
   const [blink, setBlink] = useState(true);
@@ -65,7 +73,7 @@ export default function Home() {
             {games.map((game) => (
               <AsciiBox
                 key={game.id}
-                onClick={() => window.location.href=`/lobby/${game.id}`}
+                onClick={() => window.location.href=lobbyHref(game.id)}
               >
                 <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-30 group-hover:text-[#33FF33] transition-all transform group-hover:scale-110">
                   <Gamepad2 size={80} />
