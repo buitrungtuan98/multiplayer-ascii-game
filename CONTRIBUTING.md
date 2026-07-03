@@ -28,7 +28,7 @@ Deploy pipeline GitHub secrets (names only, values never in the repo) — **the 
 | `PUBLIC_ORIGIN` / `CORS_ORIGINS` | yes | public https origin (wsUrl scheme + CORS allowlist) |
 | `GHCR_PULL_TOKEN` | no | `read:packages` PAT; the workflow logs the VPS into GHCR with it (leave unset if the packages are public) |
 
-Each deploy rewrites the VPS `.env` from these secrets and `infra/scripts/deploy.sh` appends the `TAG=` line — see `.github/workflows/deploy.yml`.
+Each deploy rewrites the VPS `.env` from these secrets and `infra/scripts/deploy.sh` appends the `TAG=` line — see `.github/workflows/deploy.yml`. Production images are **linux/arm64** (built natively on GitHub's arm64 runners to match the VPS); on an amd64 machine, use the compose `build:` sections instead of pulling the GHCR tags.
 
 **Uptime monitoring (one-time, free):** point UptimeRobot / healthchecks.io at `https://<domain>/healthz-gateway` (nginx self-check; any worker outage also surfaces as gameplay errors, but this catches the edge dying). **Bandwidth/latency check:** `bun infra/scripts/load-probe.ts` against the dev stack — record findings in the ROADMAP 2g row.
 
