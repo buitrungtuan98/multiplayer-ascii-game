@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@ascii-game/ui-ascii": "workspace:^",
-    "lucide-react": "^1.22.0",
+    "lucide-react": "^0.378.0",
     "next": "14.2.3",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
