@@ -1,17 +1,19 @@
 {
   "name": "@ascii-game/game-configs",
   "version": "1.0.0",
-  "description": "Trung tâm chứa cấu hình khai báo động cho mọi trò chơi",
+  "description": "Canonical registry: ManifestRegistry (aggregated game manifests) + Topology (service names, ports, gateway paths)",
   "main": "src/index.ts",
   "scripts": {
     "lint": "eslint src/",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
   },
   "devDependencies": {
     "typescript": "^5.4.0",
     "@ascii-game/typescript-config": "workspace:*",
     "eslint": "^8.57.0",
-    "@ascii-game/eslint-config": "workspace:*"
+    "@ascii-game/eslint-config": "workspace:*",
+    "@types/bun": "latest"
   },
   "dependencies": {
     "@ascii-game/shared-types": "workspace:*",

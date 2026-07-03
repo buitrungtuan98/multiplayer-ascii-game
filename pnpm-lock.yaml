@@ -329,6 +329,9 @@ importers:
       '@ascii-game/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
+      '@types/bun':
+        specifier: latest
+        version: 1.3.14
       eslint:
         specifier: ^8.57.0
         version: 8.57.1

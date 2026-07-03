@@ -274,22 +274,16 @@ addDep("apps/web-portal/package.json");
 
 appendFileSync(join(ROOT, "docker-compose.yml"), `
   game-worker-${gameId}:
-    image: ascii-game-server:latest
-    build:
-      context: .
-      dockerfile: Dockerfile
+    <<: *bun-service
     command: ["bun", "run", "apps/game-server/src/index.ts"]
     container_name: ascii-game-worker-${gameId}
-    restart: always
     environment:
       - GAME_ID=${gameId}
       - WORKER_PORT=${port}
       - REDIS_URL=redis://redis-state-engine:6379
-    networks:
-      - game-internal-net
-    depends_on:
-      - redis-state-engine
+      - GUEST_TOKEN_SECRET=\${GUEST_TOKEN_SECRET}
 `);
+console.log("NOTE: add the new service to nginx-gateway's depends_on in docker-compose.yml");
 
 console.log(`
 Scaffolded ${gameId} on port ${port}. Next steps:

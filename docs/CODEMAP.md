@@ -13,7 +13,7 @@
 | `packages/core-math` | @ascii-game/core-math | Thư viện toán học Fixed-Point và PRNG (No Float Policy) |
 | `packages/eslint-config` | @ascii-game/eslint-config | Shared ESLint rules including the no-float/no-Math.random determinism policy |
 | `packages/game-client-sdk` | @ascii-game/game-client-sdk | Client SDK: interpolation buffer, camera, game socket (internal keepalive), data-driven sprite loading, ClientGameModule contract |
-| `packages/game-configs` | @ascii-game/game-configs | Trung tâm chứa cấu hình khai báo động cho mọi trò chơi |
+| `packages/game-configs` | @ascii-game/game-configs | Canonical registry: ManifestRegistry (aggregated game manifests) + Topology (service names, ports, gateway paths) |
 | `packages/game-engine-sdk` | @ascii-game/game-engine-sdk | Engine SDK: BaseGameEngine lifecycle, MovementSystem, canonical serialization, golden-master harness |
 | `packages/game-simulator` | @ascii-game/game-simulator | Headless bot-vs-bot simulation harness: determinism, liveness, and balance gates (never deployed) |
 | `packages/games/aoe-1` | @ascii-game/game-aoe-1 | Age of Empires ASCII RTS: manifest, engine, bot, client module |

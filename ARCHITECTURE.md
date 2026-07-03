@@ -32,7 +32,7 @@ Service names match `docker-compose.yml`; ports and per-service details: [canoni
                               redis-state-engine (in-memory; --save "" --appendonly no)
 ```
 
-**Status: Partial.** All four workers run the same image and the same code (`apps/game-server`), differing only by `GAME_ID`/`WORKER_PORT` env (F-28 fixed). `infra/nginx/nginx.conf` is **generated** from the canonical `Topology` (`packages/game-configs/src/topology.ts`), proxying named paths (`/ws/<gameId>/`) to the right worker containers, and clients only ever consume the `wsUrl` the lobby returns — the F-19 defect class (client-built localhost URLs, nginx self-dial) is structurally gone, but the gateway path has **not yet been verified through a real tunnel/staging deployment**. The `home-app` Next.js image still lacks a build definition (ROADMAP 1.8).
+**Status: Implemented (gateway verified; tunnel pending a real VPS).** All workers run the same image and the same code (`apps/game-server`), differing only by `GAME_ID`/`WORKER_PORT` env (F-28 fixed); service names follow ONE convention (`game-worker-<gameId>`) that `docgen --check` enforces against compose, nginx, and `Topology`. `infra/nginx/nginx.conf` is **generated** from the canonical `Topology`: `/` → home-app, `/lobby` + `/play` + `/portal-assets` → web-portal (both Next apps now have standalone Dockerfiles and compose services), `/api-lobby/` → lobby, `/ws/<gameId>/` → workers. **The full gateway path is verified**: a real-browser session (home catalog → lobby → create with bot → START → gameplay) ran through a real nginx with every WebSocket on `/api-lobby/ws-lobby` and `/ws/<gameId>/ws-connect` — no direct ports (the F-19 exit criterion). Remaining: the same run through a real Cloudflare tunnel needs the production VPS/credentials.
 
 ## 3. Monorepo layout — *Implemented*
 
@@ -111,7 +111,7 @@ One shared telemetry module (`server-runtime/src/telemetry.ts`) serves `/metrics
 ## 11. CI/CD — *Partial*
 
 - CI (`.github/workflows/ci-cd.yml`): `install → typecheck → lint → test → build → docgen --check` — every stage real. Tests span core-math, both SDKs, the runtime (fake-socket unit + real-WS integration), every game package (behavior + goldens + bots), and the simulator gates (incl. 10k-tick determinism runs). The honest Playwright smoke (`apps/web-portal/e2e`, data-testid selectors) runs locally with `E2E_STACK=1` against the dev stack; CI wiring is a 1.8 follow-up.
-- Deploys (`.github/workflows/deploy.yml`): still **Broken by design** — unpinned action, `git reset --hard` + rebuild on the VPS, no health gate or rollback (F-24). Hardening (SHA pinning, registry images, `--wait` health gates) is the remaining ROADMAP 1.8 work.
+- Deploys (`.github/workflows/deploy.yml`): **Implemented (F-24 fixed), pending its first real VPS run.** CI builds and pushes the three images to GHCR tagged with the git SHA (no third-party actions; the one first-party action is pinned by SHA), then raw-ssh runs `infra/scripts/deploy.sh <sha>` on the server: pin `TAG=` in `.env`, `compose pull`, `up -d --wait` gated on every service's healthcheck, record `.last-good-tag` on success, auto-rollback to it on failure (rollback logic unit-tested with a mocked docker). No git checkout or build on production hosts.
 
 ## 12. Security posture — *Implemented at the application layer*
 

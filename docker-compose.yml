@@ -1,8 +1,30 @@
-version: '3.8'
+# Image tags: CI builds and pushes ghcr.io images tagged with the git SHA; the deploy
+# script (infra/scripts/deploy.sh) pins TAG= in .env and health-gates the flip with
+# `docker compose up -d --wait` over the healthchecks below. Local dev: TAG unset ⇒
+# :latest + the build: sections work as before. Worker/nginx service names follow ONE
+# convention — game-worker-<gameId> — and `docgen --check` verifies this file against
+# packages/game-configs/src/topology.ts (names, GAME_ID, WORKER_PORT).
 
 networks:
   game-internal-net:
     driver: bridge
+
+x-bun-service: &bun-service
+  image: ghcr.io/buitrungtuan98/ascii-game-server:${TAG:-latest}
+  build:
+    context: .
+    dockerfile: Dockerfile
+  restart: always
+  networks:
+    - game-internal-net
+  depends_on:
+    - redis-state-engine
+  healthcheck:
+    test: ["CMD", "bun", "-e", "fetch('http://localhost:'+(process.env.WORKER_PORT||process.env.PORT||'8080')+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+    interval: 10s
+    timeout: 3s
+    retries: 5
+    start_period: 15s
 
 services:
   cf-tunnel-1:
@@ -40,96 +62,123 @@ services:
       - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     networks:
       - game-internal-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz-gateway"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     depends_on:
       - home-app
-      - game-worker-1
-      - game-worker-2
-      - game-worker-3
-      - game-worker-4
+      - web-portal
+      - game-lobby
+      - game-worker-uno
+      - game-worker-zombie-invasion
+      - game-worker-aoe-1
+      - game-worker-starcraft-1
+      - game-worker-chicken-invaders
 
   home-app:
-    # NOTE: this Next.js image has no build definition yet — `docker compose up` requires
-    # it to be built/tagged out of band. Fixing this is deploy hardening (ROADMAP 1.8).
-    image: ascii-game-home:latest
+    image: ghcr.io/buitrungtuan98/ascii-home:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: apps/home-page/Dockerfile
     container_name: ascii-home
     cpuset: "1"
     restart: always
     networks:
       - game-internal-net
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
 
-  # All four workers run the ONE generic game-server app from the ONE image;
-  # each service selects its game via GAME_ID (docs/FOUNDATION.md D1).
-  game-worker-1:
-    image: ascii-game-server:latest
+  web-portal:
+    image: ghcr.io/buitrungtuan98/ascii-portal:${TAG:-latest}
     build:
       context: .
-      dockerfile: Dockerfile
-    command: ["bun", "run", "apps/game-server/src/index.ts"]
-    container_name: ascii-game-worker-1
-    cpuset: "2"
+      dockerfile: apps/web-portal/Dockerfile
+    container_name: ascii-portal
+    cpuset: "0"
     restart: always
+    networks:
+      - game-internal-net
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+  # Workers: the ONE generic game-server app from the ONE image; each service
+  # selects its game via GAME_ID (docs/FOUNDATION.md D1).
+  game-worker-uno:
+    <<: *bun-service
+    command: ["bun", "run", "apps/game-server/src/index.ts"]
+    container_name: ascii-game-worker-uno
+    cpuset: "2"
     environment:
       - GAME_ID=uno
       - WORKER_PORT=8081
       - REDIS_URL=redis://redis-state-engine:6379
-    networks:
-      - game-internal-net
-    depends_on:
-      - redis-state-engine
+      - GUEST_TOKEN_SECRET=${GUEST_TOKEN_SECRET}
 
-  game-worker-2:
-    image: ascii-game-server:latest
-    build:
-      context: .
-      dockerfile: Dockerfile
+  game-worker-zombie-invasion:
+    <<: *bun-service
     command: ["bun", "run", "apps/game-server/src/index.ts"]
-    container_name: ascii-game-worker-2
+    container_name: ascii-game-worker-zombie-invasion
     cpuset: "3"
-    restart: always
     environment:
       - GAME_ID=zombie-invasion
       - WORKER_PORT=8082
       - REDIS_URL=redis://redis-state-engine:6379
-    networks:
-      - game-internal-net
-    depends_on:
-      - redis-state-engine
+      - GUEST_TOKEN_SECRET=${GUEST_TOKEN_SECRET}
 
-  game-worker-3:
-    image: ascii-game-server:latest
-    build:
-      context: .
-      dockerfile: Dockerfile
+  game-worker-aoe-1:
+    <<: *bun-service
     command: ["bun", "run", "apps/game-server/src/index.ts"]
-    container_name: ascii-game-worker-3
+    container_name: ascii-game-worker-aoe-1
     cpuset: "2"
-    restart: always
     environment:
       - GAME_ID=aoe-1
       - WORKER_PORT=8083
       - REDIS_URL=redis://redis-state-engine:6379
-    networks:
-      - game-internal-net
-    depends_on:
-      - redis-state-engine
+      - GUEST_TOKEN_SECRET=${GUEST_TOKEN_SECRET}
 
-  game-worker-4:
-    image: ascii-game-server:latest
-    build:
-      context: .
-      dockerfile: Dockerfile
+  game-worker-starcraft-1:
+    <<: *bun-service
     command: ["bun", "run", "apps/game-server/src/index.ts"]
-    container_name: ascii-game-worker-4
+    container_name: ascii-game-worker-starcraft-1
     cpuset: "3"
-    restart: always
     environment:
       - GAME_ID=starcraft-1
       - WORKER_PORT=8084
       - REDIS_URL=redis://redis-state-engine:6379
-    networks:
-      - game-internal-net
-    depends_on:
-      - redis-state-engine
+      - GUEST_TOKEN_SECRET=${GUEST_TOKEN_SECRET}
+
+  game-worker-chicken-invaders:
+    <<: *bun-service
+    command: ["bun", "run", "apps/game-server/src/index.ts"]
+    container_name: ascii-game-worker-chicken-invaders
+    cpuset: "2"
+    environment:
+      - GAME_ID=chicken-invaders
+      - WORKER_PORT=8085
+      - REDIS_URL=redis://redis-state-engine:6379
+      - GUEST_TOKEN_SECRET=${GUEST_TOKEN_SECRET}
+
+  # Lobby: same image; the Dockerfile's default CMD is the lobby.
+  game-lobby:
+    <<: *bun-service
+    container_name: game-lobby
+    cpuset: "1"
+    environment:
+      - PORT=8080
+      - REDIS_URL=redis://redis-state-engine:6379
+      - GUEST_TOKEN_SECRET=${GUEST_TOKEN_SECRET}
+      - PUBLIC_ORIGIN=${PUBLIC_ORIGIN}
+      - CORS_ORIGINS=${CORS_ORIGINS}
 
   redis-state-engine:
     image: redis:alpine
@@ -139,36 +188,8 @@ services:
     command: redis-server --save "" --appendonly no
     networks:
       - game-internal-net
-  # Game Lobby Server (same image as the workers; Dockerfile default CMD is the lobby)
-  game-lobby:
-    image: ascii-game-server:latest
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: game-lobby
-    cpuset: "1"
-    restart: always
-    environment:
-      - PORT=8080
-      - REDIS_URL=redis://redis-state-engine:6379
-    networks:
-      - game-internal-net
-    depends_on:
-      - redis-state-engine
-
-  game-worker-chicken-invaders:
-    image: ascii-game-server:latest
-    build:
-      context: .
-      dockerfile: Dockerfile
-    command: ["bun", "run", "apps/game-server/src/index.ts"]
-    container_name: ascii-game-worker-chicken-invaders
-    restart: always
-    environment:
-      - GAME_ID=chicken-invaders
-      - WORKER_PORT=8085
-      - REDIS_URL=redis://redis-state-engine:6379
-    networks:
-      - game-internal-net
-    depends_on:
-      - redis-state-engine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
