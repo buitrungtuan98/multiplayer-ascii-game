@@ -26,8 +26,13 @@ set_tag() {
 }
 
 rollout() { # $1 = tag being rolled out (for logs only; .env already carries it)
-  docker compose pull --quiet
-  docker compose up -d --wait --wait-timeout "$WAIT_TIMEOUT"
+  # `&&` is load-bearing: inside an `if rollout` condition, bash suspends `set -e`
+  # within the function, so without it a failed pull would fall through to `up` —
+  # which then tries to BUILD from the compose build: sections against source that
+  # does not exist on the VPS (exactly what the first real run did). --no-build
+  # makes that class impossible: production only ever runs pulled images.
+  docker compose pull --quiet \
+    && docker compose up -d --wait --no-build --wait-timeout "$WAIT_TIMEOUT"
 }
 
 set_tag "$TAG"
