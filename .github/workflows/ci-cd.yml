@@ -1,8 +1,9 @@
 name: CI Pipeline
 
 # Every stage below executes real work (ENGINEERING_STANDARDS §11). The former
-# pipeline invoked a nonexistent `pnpm test` and contained a malformed step (F-21);
-# Playwright E2E returns as a separate job once the spec is honest (ROADMAP 1.8).
+# pipeline invoked a nonexistent `pnpm test` and contained a malformed step (F-21).
+# The honest Playwright smoke (apps/web-portal/e2e) runs locally with E2E_STACK=1
+# against the dev stack; wiring it as a CI job is the remaining ROADMAP 1.8 work.
 
 on:
   push:
@@ -48,3 +49,6 @@ jobs:
 
     - name: Build
       run: pnpm build
+
+    - name: Docs drift check (docgen)
+      run: bun scripts/docgen.ts --check

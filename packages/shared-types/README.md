@@ -1,32 +1,25 @@
 # @ascii-game/shared-types
 
-**Purpose** — Single source of truth for every type that crosses the network or a package boundary: room/lobby metadata, the `IGameEngine` contract, and per-game state/input types (standards §4). It has zero runtime dependencies; all apps and packages import shared types from here instead of redeclaring them.
+**Purpose** — Single source of truth for every type that crosses the network or a package boundary (standards §4): room/lobby metadata, the `GameManifest` contract, engine-facing types (`Seat`, `BaseGameState`, `SysInput`, `Entity`, `IBotController`), the WS protocol envelope, and per-game state/input types. `zod` is its single permitted runtime dependency (standards §13.1) — input schemas are colocated with the types they validate.
 
-**Status** — Implemented. Core room/engine/game types are the workspace-wide SSOT. Exception: `ChecksumPayload`, `DesyncWarningPayload`, `ReconnectRequestPayload`, and `CatchupPayload` are defined but no runtime code emits or consumes them yet — Planned (ROADMAP P2.3).
+**Status** — Implemented.
 
 **Public API / Endpoints**
 
-- `GameRoomConfig`, `PlayerMetadata`, `RoomMetadata`, `RoomVisibility`, `RoomStatus` — room and player metadata.
-- `CreateRoomPayload`, `CreateRoomResponse` — lobby room-creation contract.
-- `IGameEngine<TState, TInput>` — the interface every `game-logic-*` engine implements.
-- Per-game state/input types re-exported from `src/uno.ts`, `src/zombie.ts`, `src/aoe.ts`, `src/starcraft.ts` (e.g. `UnoGameState`, `ZombieInput`, `AoeEntity`, `ScGameState`).
-- Desync/reconnect payload types (`ChecksumPayload`, `DesyncWarningPayload`, `ReconnectRequestPayload`, `CatchupPayload`) — declared only, not yet wired (Planned, ROADMAP P2.3).
+- Root export: `PlayerMetadata`, `RoomMetadata`, `RoomVisibility`, `RoomStatus`, `CreateRoomPayload`, `RoomCredentials`, plus everything from `manifest` (`GameManifest`, `GameConfig`, `RoomInitConfig`, `BotDifficultyProfile`), `engine` (`Seat`, `BaseGameState`, `SysInput`, `Entity`, `IBotController`), and `protocol` (`ClientFrame`, `ServerFrame`).
+- **Subpath exports** per game: `@ascii-game/shared-types/games/<gameId>` (state/input types) and `@ascii-game/shared-types/schemas/<gameId>` (zod input schema).
 
 **Usage**
 
 ```ts
-import type { IGameEngine, ZombieGameState, ZombieInput } from "@ascii-game/shared-types";
-
-class ZombieEngine implements IGameEngine<ZombieGameState, ZombieInput> { /* ... */ }
+import type { GameManifest, ServerFrame } from "@ascii-game/shared-types";
+import type { ZombieState, ZombieInput } from "@ascii-game/shared-types/games/zombie-invasion";
+import { zombieInputSchema } from "@ascii-game/shared-types/schemas/zombie-invasion";
 ```
 
-**Scripts**
-
-- `lint` — run ESLint over `src/`.
-- No tests yet (ROADMAP P0.3).
+**Scripts** — `lint` · `typecheck`. (Pure type/schema package; behavior is tested where it's consumed — engines and the runtime pipeline.)
 
 **Links**
 
-- Root [README](../../README.md) · [Services and ports](../../README.md#services-and-ports)
-- [ARCHITECTURE.md](../../ARCHITECTURE.md) §Protocol — WS message types reference this package
-- Related: [`core-math`](../core-math/README.md) · [`game-configs`](../game-configs/README.md) · `game-logic-*` packages
+- Root [README](../../README.md) · [ARCHITECTURE.md](../../ARCHITECTURE.md) §5 (wire protocol)
+- Related: [`game-engine-sdk`](../game-engine-sdk/README.md) · [`server-runtime`](../server-runtime/README.md) · [`game-configs`](../game-configs/README.md) · `packages/games/*`

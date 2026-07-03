@@ -1,12 +1,8 @@
-// [QUAN TRỌNG] Single Source of Truth cho các Interface API & WebSockets.
-// Cấm tạo thêm packages/types trùng lặp. Mọi Type đều ở đây.
+// Single source of truth for every type that crosses the network or a package
+// boundary (STANDARDS §4). Per-game types live under ./games/<gameId> (exported via
+// package.json subpaths), zod schemas under ./schemas/<gameId>.
 
-export interface GameRoomConfig {
-  roomId: string;
-  gameId: string;
-  maxPlayers: number;
-  seed: number;
-}
+import type { BotDifficulty } from "./manifest";
 
 export interface PlayerMetadata {
   playerId: string;
@@ -16,62 +12,37 @@ export interface PlayerMetadata {
 export type RoomVisibility = 'PUBLIC' | 'PRIVATE';
 export type RoomStatus = 'WAITING' | 'PLAYING' | 'FINISHED';
 
+/** Public room-browser row (lobby WS + GET /api/rooms). */
 export interface RoomMetadata {
   id: string;
   gameId: string;
-  host: string; // playerId của chủ phòng
+  host: string; // intentionally blank in public listings
   hostName: string;
   visibility: RoomVisibility;
   players: number;
   maxPlayers: number;
   status: RoomStatus;
-  workerPort: number; // Cổng của worker đang gánh phòng này
+  workerPort: number;
 }
 
-// Lệnh tạo phòng từ client gửi lên API
+/** POST /api/create-room request body. */
 export interface CreateRoomPayload {
   gameId: string;
   hostName: string;
   visibility: RoomVisibility;
+  bots?: { difficulty: BotDifficulty }[];
 }
 
-// Phản hồi từ Server khi tạo phòng
-export interface CreateRoomResponse {
+/** POST /api/create-room and /api/join-room response. */
+export interface RoomCredentials {
   roomId: string;
-  workerPort: number;
-}
-
-export interface IGameEngine<TState, TInput> {
-  initialize(roomConfig: GameRoomConfig): TState;
-  update(currentState: TState, batchInputs: TInput[], currentTick: number): TState;
-  validateInput(player: PlayerMetadata, input: TInput, currentState: TState): boolean;
-  serializeState(state: TState): ArrayBuffer;
-  deserializeState(buffer: ArrayBuffer): TState;
-}
-export * from "./uno";
-export * from "./zombie";
-export * from "./aoe";
-export * from "./starcraft";
-export interface ChecksumPayload {
-  cmd: "STATE_CHECKSUM";
-  playerId: string;
-  tick: number;
-  hash: number;
-}
-
-export interface DesyncWarningPayload {
-  type: "DESYNC_DETECTED";
-  targetTick: number;
-  snapshotBuffer?: ArrayBuffer;
-}
-
-export interface ReconnectRequestPayload {
-  cmd: "REQ_RECONNECT";
+  gameId: string;
+  wsUrl: string;
+  token: string;
   playerId: string;
 }
 
-export interface CatchupPayload {
-  type: "CATCH_UP_STATE";
-  snapshot: any;
-  tickHistory: { tick: number; inputs: any[] }[];
-}
+export * from "./manifest";
+export * from "./engine";
+export * from "./protocol";
+export * from "./games/zombie-invasion";

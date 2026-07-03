@@ -4,8 +4,8 @@
   "private": true,
   "workspaces": [
     "apps/*",
-    "apps/game-servers/*",
-    "packages/*"
+    "packages/*",
+    "packages/games/*"
   ],
   "scripts": {
     "build": "turbo run build",
@@ -13,7 +13,9 @@
     "lint": "turbo run lint",
     "clean": "turbo run clean",
     "typecheck": "turbo run typecheck",
-    "test": "turbo run test"
+    "test": "turbo run test",
+    "docgen": "bun scripts/docgen.ts",
+    "new-game": "bun scripts/new-game.ts"
   },
   "engines": {
     "node": ">=18.0.0",

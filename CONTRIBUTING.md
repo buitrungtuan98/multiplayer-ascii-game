@@ -14,7 +14,7 @@ cp .env.example .env
 
 ### Environment variables
 
-`.env.example` lists every variable the system reads, with placeholders — it is the canonical list. In dev, all variables are optional: the portal defaults to `localhost:8080` for the lobby (F-04 fixed) and servers default to local Redis.
+`.env.example` lists every variable the system reads, with placeholders — it is the canonical list. In dev, all variables are optional: the portal defaults to `localhost:8080` for the lobby (F-04 fixed), servers default to local Redis, and `GUEST_TOKEN_SECRET` falls back to a dev-only value (it is **required** in production — token issuance and verification refuse to run without it). Workers select their game via `GAME_ID` (a `ManifestRegistry` key).
 
 Deploy pipeline GitHub secrets (names only, values never in the repo): `SERVER_HOST`, `SERVER_USER`, `SSH_PRIVATE_KEY`.
 
@@ -22,7 +22,7 @@ Deploy pipeline GitHub secrets (names only, values never in the repo): `SERVER_H
 
 See the [README quickstart](./README.md#quickstart) for the three-terminal dev flow, `start_app.sh`, and `docker compose up`. Canonical ports: [README service table](./README.md#services-and-ports).
 
-Monorepo commands (Turborepo): `pnpm build` · `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm dev` · `pnpm clean`. CI runs typecheck → lint → test → build; the `test` stage includes the golden-master determinism suites (changing balance intentionally means re-pinning the golden hash in the same PR, standards §7).
+Monorepo commands (Turborepo): `pnpm build` · `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm dev` · `pnpm clean` · `pnpm docgen` (regenerates the generated docs + nginx.conf) · `pnpm new-game <id>` (scaffolds a game package). CI runs typecheck → lint → test → build → `docgen --check`; the `test` stage includes the golden-master determinism suites (changing balance intentionally means re-pinning the golden hash in the same PR, standards §7), and the docgen stage fails if a manifest/topology change was committed without regenerating (standards §13.4).
 
 ## Making changes
 
@@ -30,11 +30,11 @@ Monorepo commands (Turborepo): `pnpm build` · `pnpm lint` · `pnpm typecheck` �
 2. Types first: anything crossing the network is declared in `packages/shared-types`; balance constants go in `packages/game-configs` — never hardcoded in engines.
 3. Game-logic changes ship with unit/golden-master tests in the same PR (standards §7).
 4. **Docs move with code** (standards §10.1): if your PR changes behavior, ports, payloads, or balance, update the canonical doc in the same PR and keep status labels honest.
-5. Adding a whole game? Follow the 5-step workflow in standards §12.
+5. Adding a whole game? Start with `pnpm new-game <id>` and follow the workflow in standards §12.
 
 ## Pull requests
 
 - Describe what/why and how you tested it.
 - Confirm: *docs updated, or no doc-visible behavior changed*.
-- CI must be green (once P0.2 lands, CI runs typecheck → lint → test → build for real).
+- CI must be green — every stage (typecheck → lint → test → build → docgen `--check`) executes real work.
 - Never commit secrets, generated artifacts (`playwright-report/`, `test-results/`, `*.log`, `*.pid`), or stub scripts that fake a passing stage.

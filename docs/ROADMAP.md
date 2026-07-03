@@ -40,6 +40,8 @@ Goal: **all four games playable end-to-end in local dev**, CI green and honest, 
 
 ## Phase 1 — Foundation (target: 3–5 weeks)
 
+> **Status: Implemented (2026-07-03)**, except the deploy leg of 1.8. Items 1.1–1.7 and 1.9–1.11 landed as the strangler sequence PR1→PR10; the legacy stack (`apps/game-servers/*`, `game-logic-*`, `lockstep-engine`, the per-game `join` page) is deleted. Exit criteria verified live: all four games hold their golden baselines (tick-for-tick parity suites ran before each legacy delete — see git history; intentional divergence: zombie heroes now clamp at the map edge, F-37); `new-game` scaffolds a compiling, registered stub; a solo zombie room with `bots:[{difficulty:'EASY'}]` plays end-to-end; `docgen --check` gates CI; ports live only in `topology.ts`, identity only in tokens; all four games verified in a real browser (Playwright, data-testid spec). **Still open from 1.8:** deploy-pipeline hardening (F-24 — SHA pinning, registry images, health-gated rollout), staging verification through nginx + the tunnel, and the `home-app` Docker image; smarter per-game bots are Phase 2 by design.
+
 Goal: the framework in [FOUNDATION.md](./FOUNDATION.md), delivered by the strangler sequence PR1→PR10 (§8 there), with **security implemented once in the shared runtime instead of four times**, documentation generated from code, and the bot seam proven. The repo stays runnable at every step; each ported game must match its Phase-0 golden baseline (intentional divergences called out per STANDARDS §7).
 
 | # | Item (→ FOUNDATION §) | Absorbs / fixes | Effort |

@@ -1,0 +1,30 @@
+{
+  "name": "game-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The ONE generic game worker: hosts any registered game by GAME_ID env",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun run src/index.ts",
+    "lint": "eslint src/",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@ascii-game/shared-types": "workspace:*",
+    "@ascii-game/game-configs": "workspace:*",
+    "@ascii-game/game-engine-sdk": "workspace:*",
+    "@ascii-game/server-runtime": "workspace:*",
+    "@ascii-game/game-zombie-invasion": "workspace:*",
+    "@ascii-game/game-uno": "workspace:*",
+    "@ascii-game/game-aoe-1": "workspace:*",
+    "@ascii-game/game-starcraft-1": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.4.0",
+    "@ascii-game/typescript-config": "workspace:*",
+    "eslint": "^8.57.0",
+    "@ascii-game/eslint-config": "workspace:*"
+  }
+}

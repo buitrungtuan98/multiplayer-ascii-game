@@ -1,46 +1,72 @@
 import { serve } from "bun";
+import { randomBytes, randomInt } from "crypto";
 import Redis from "ioredis";
-import { CreateRoomPayload, RoomMetadata, RoomVisibility } from "@ascii-game/shared-types";
-import { GlobalGameRegistry } from "@ascii-game/game-configs";
-import { randomBytes } from "crypto";
+import type { BotDifficulty, RoomMetadata, RoomVisibility } from "@ascii-game/shared-types";
+import { ManifestRegistry, Topology, workerWsUrl } from "@ascii-game/game-configs";
+import { createLogger, issueGuestToken } from "@ascii-game/server-runtime";
 
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
-const PORT = process.env.PORT || 8080;
+const PORT = parseInt(process.env.PORT || String(Topology.lobby.port), 10);
+const PUBLIC_ORIGIN = process.env.PUBLIC_ORIGIN; // e.g. https://game.example.com (prod)
+const SECRET = process.env.GUEST_TOKEN_SECRET || "dev-secret-do-not-use-in-production";
+const TOKEN_TTL_MS = 6 * 60 * 60 * 1000;
+
+const log = createLogger("game-lobby");
+if (SECRET === "dev-secret-do-not-use-in-production") {
+  log.warn("GUEST_TOKEN_SECRET is unset — using the dev default. Set it in production.");
+}
 
 const redis = new Redis(REDIS_URL);
 const pubClient = new Redis(REDIS_URL);
 const subClient = new Redis(REDIS_URL);
 
-// Danh sách các socket đang kết nối vào sảnh lobby (để broadcast danh sách phòng)
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
 const connectedSockets = new Set<any>();
 
-function generateRoomCode() {
+function generateRoomCode(): string {
   return randomBytes(3).toString("hex").toUpperCase().substring(0, 5);
 }
 
-subClient.subscribe("lobby_updates", (err, count) => {
-  if (err) console.error("Failed to subscribe to lobby_updates:", err);
+subClient.subscribe("lobby_updates", (err) => {
+  if (err) log.error("failed to subscribe to lobby_updates", { error: String(err) });
 });
-
-subClient.on("message", (channel, message) => {
+subClient.on("message", (channel) => {
   if (channel === "lobby_updates") {
     const payload = JSON.stringify({ type: "ROOMS_UPDATED" });
-    for (const ws of connectedSockets) {
-      ws.send(payload);
-    }
+    for (const ws of connectedSockets) ws.send(payload);
   }
 });
 
-async function getPublicRooms(gameId: string) {
-  const keys = await redis.keys("room:*:metadata");
+// CORS allowlist from env (STANDARDS §8); dev defaults cover the two Next apps.
+const CORS_ORIGINS = (process.env.CORS_ORIGINS || "http://localhost:3000,http://localhost:3001")
+  .split(",").map(s => s.trim()).filter(Boolean);
+
+function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("Origin");
+  if (!origin || !CORS_ORIGINS.includes(origin)) return { Vary: "Origin" };
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    Vary: "Origin",
+  };
+}
+
+/** Room listing via the index set — never redis.keys() (F-17). */
+async function getPublicRooms(gameId: string): Promise<RoomMetadata[]> {
+  const ids = await redis.smembers(`rooms:index:${gameId}`);
   const rooms: RoomMetadata[] = [];
-  for (const key of keys) {
-    const data = await redis.hgetall(key);
-    if (data && data.visibility === "PUBLIC" && data.gameId === gameId && data.status === "WAITING") {
+  for (const id of ids) {
+    const data = await redis.hgetall(`room:${id}:metadata`);
+    if (!data || !data.gameId) {
+      await redis.srem(`rooms:index:${gameId}`, id); // lazily drop stale members
+      continue;
+    }
+    if (data.visibility === "PUBLIC" && data.status === "WAITING") {
       rooms.push({
         id: data.id,
         gameId: data.gameId,
-        host: data.host,
+        host: "", // host identity is not public information
         hostName: data.hostName,
         visibility: data.visibility as RoomVisibility,
         players: parseInt(data.players || "0", 10),
@@ -53,110 +79,161 @@ async function getPublicRooms(gameId: string) {
   return rooms;
 }
 
-const server = serve<{ gameId: string | null }>({
+function publicRoomView(data: Record<string, string>) {
+  return {
+    id: data.id,
+    gameId: data.gameId,
+    hostName: data.hostName,
+    players: parseInt(data.players || "0", 10),
+    maxPlayers: parseInt(data.maxPlayers || "0", 10),
+    botCount: parseInt(data.botCount || "0", 10),
+    status: data.status,
+    visibility: data.visibility,
+  };
+}
+
+function json(body: unknown, req: Request, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders(req), "Content-Type": "application/json" },
+  });
+}
+
+serve<{ gameId: string | null }>({
   port: PORT,
-  fetch(req, server) {
+  async fetch(req, server) {
     const url = new URL(req.url);
 
-    // Xử lý CORS cho API
     if (req.method === "OPTIONS") {
-      return new Response(null, {
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type",
-        },
-      });
+      return new Response(null, { headers: corsHeaders(req) });
     }
-
-    const corsHeaders = {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-    };
-
-    // WebSocket cho Lobby (cập nhật danh sách phòng)
+    if (url.pathname === "/healthz") {
+      return json({ ok: true }, req);
+    }
     if (url.pathname === "/ws-lobby") {
       const gameId = url.searchParams.get("gameId");
-      const upgraded = server.upgrade(req, {
-        data: { gameId },
-      });
-      if (!upgraded) {
-        return new Response("Upgrade failed", { status: 400 });
-      }
+      const upgraded = server.upgrade(req, { data: { gameId } });
+      if (!upgraded) return new Response("Upgrade failed", { status: 400 });
       return;
     }
 
-    // API: Lấy danh sách phòng công khai
+    // GET /api/rooms?gameId=…  — public room browser
     if (url.pathname === "/api/rooms" && req.method === "GET") {
       const gameId = url.searchParams.get("gameId");
-      if (!gameId) {
-        return new Response("Missing gameId", { status: 400, headers: corsHeaders });
-      }
-      return getPublicRooms(gameId).then(rooms => {
-        return new Response(JSON.stringify(rooms), {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      });
+      if (!gameId) return json({ error: "Missing gameId" }, req, 400);
+      return json(await getPublicRooms(gameId), req);
     }
 
-    // API: Tạo phòng mới
+    // GET /api/rooms/:code — room lookup for the game shell (no seed, no hostId)
+    const roomLookup = url.pathname.match(/^\/api\/rooms\/([A-Za-z0-9]{4,8})$/);
+    if (roomLookup && req.method === "GET") {
+      const data = await redis.hgetall(`room:${roomLookup[1]}:metadata`);
+      if (!data || !data.gameId) return json({ error: "Room not found" }, req, 404);
+      return json(publicRoomView(data), req);
+    }
+
+    // POST /api/create-room {gameId, hostName, visibility, bots?}
     if (url.pathname === "/api/create-room" && req.method === "POST") {
-      return req.json().then(async (payload: CreateRoomPayload) => {
-        const gameConfig = GlobalGameRegistry[payload.gameId];
-        if (!gameConfig) {
-          return new Response("Invalid gameId", { status: 400, headers: corsHeaders });
-        }
+      try {
+        const payload = await req.json() as {
+          gameId: string; hostName: string; visibility: RoomVisibility;
+          bots?: { difficulty: BotDifficulty }[];
+        };
+        const manifest = ManifestRegistry[payload.gameId];
+        if (!manifest) return json({ error: "Invalid gameId" }, req, 400);
+        if (!payload.hostName?.trim()) return json({ error: "Missing hostName" }, req, 400);
 
         const roomCode = generateRoomCode();
-        // Cập nhật hard-coded port cho mock testing (theo cấu trúc docker thì worker 1 là 8081)
-        let workerPort = 8081;
-        if (payload.gameId === "zombie-invasion") workerPort = 8082;
-        if (payload.gameId === "aoe-1") workerPort = 8083;
-        if (payload.gameId === "starcraft-1") workerPort = 8084;
-
-        // Sinh playerId ngẫu nhiên cho Host
         const hostId = "p_" + randomBytes(4).toString("hex");
+        const workerPort = Topology.workers[payload.gameId] ?? 0;
 
-        const roomData = {
-          id: roomCode,
-          gameId: payload.gameId,
-          host: hostId,
-          hostName: payload.hostName,
-          visibility: payload.visibility,
-          players: "1",
-          maxPlayers: gameConfig.maxPlayers.toString(),
-          status: "WAITING",
-          workerPort: workerPort.toString(),
-        };
+        // Seed + signed token + wsUrl (never raw ports to clients)
+        {
+          const botSupport = manifest.config.botSupport;
+          const bots = (payload.bots ?? []).map(b => b.difficulty).slice(0, botSupport?.maxBots ?? 0)
+            .filter(d => botSupport?.profiles?.[d]);
+          if ((payload.bots?.length ?? 0) > 0 && bots.length !== payload.bots!.length) {
+            return json({ error: "Unsupported bot configuration" }, req, 400);
+          }
+          const seed = randomInt(1, 2147483646);
+          await redis.hset(`room:${roomCode}:metadata`, {
+            id: roomCode,
+            gameId: payload.gameId,
+            host: hostId,
+            hostName: payload.hostName.trim(),
+            visibility: payload.visibility === "PRIVATE" ? "PRIVATE" : "PUBLIC",
+            players: String(1 + bots.length),
+            botCount: String(bots.length),
+            maxPlayers: String(manifest.config.maxPlayers),
+            status: "WAITING",
+            workerPort: String(workerPort),
+            seed: String(seed),
+            bots: JSON.stringify(bots),
+          });
+          await redis.sadd(`rooms:index:${payload.gameId}`, roomCode);
+          await pubClient.publish("lobby_updates", "update");
 
-        await redis.hset(`room:${roomCode}:metadata`, roomData);
+          const token = issueGuestToken(
+            { playerId: hostId, username: payload.hostName.trim(), roomId: roomCode, exp: Date.now() + TOKEN_TTL_MS },
+            SECRET,
+          );
+          return json({
+            roomId: roomCode,
+            gameId: payload.gameId,
+            wsUrl: workerWsUrl(payload.gameId, PUBLIC_ORIGIN),
+            token,
+            playerId: hostId,
+          }, req);
+        }
 
-        // Broadcast thông báo cập nhật lobby
-        await pubClient.publish("lobby_updates", "update");
-
-        return new Response(JSON.stringify({ roomId: roomCode, workerPort, hostId }), {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }).catch(err => {
-         console.error(err);
-         return new Response("Invalid payload", { status: 400, headers: corsHeaders });
-      });
+      } catch (err) {
+        log.error("create-room failed", { error: String(err) });
+        return json({ error: "Invalid payload" }, req, 400);
+      }
     }
 
-    return new Response("Not Found", { status: 404, headers: corsHeaders });
+    // POST /api/join-room {roomId, username} — token for non-host joiners (new stack)
+    if (url.pathname === "/api/join-room" && req.method === "POST") {
+      try {
+        const payload = await req.json() as { roomId: string; username: string };
+        if (!payload.roomId || !payload.username?.trim()) return json({ error: "Missing roomId or username" }, req, 400);
+        const data = await redis.hgetall(`room:${payload.roomId}:metadata`);
+        if (!data || !data.gameId) return json({ error: "Room not found" }, req, 404);
+        if (parseInt(data.players || "0", 10) >= parseInt(data.maxPlayers || "0", 10)) {
+          return json({ error: "Room is full" }, req, 409);
+        }
+        const playerId = "p_" + randomBytes(4).toString("hex");
+        const token = issueGuestToken(
+          { playerId, username: payload.username.trim(), roomId: payload.roomId, exp: Date.now() + TOKEN_TTL_MS },
+          SECRET,
+        );
+        return json({
+          roomId: payload.roomId,
+          gameId: data.gameId,
+          wsUrl: workerWsUrl(data.gameId, PUBLIC_ORIGIN),
+          token,
+          playerId,
+        }, req);
+      } catch (err) {
+        log.error("join-room failed", { error: String(err) });
+        return json({ error: "Invalid payload" }, req, 400);
+      }
+    }
+
+    return json({ error: "Not Found" }, req, 404);
   },
   websocket: {
     open(ws) {
       connectedSockets.add(ws);
-      // Gửi danh sách phòng ban đầu khi vừa kết nối
-      const data = ws.data as { gameId: string };
-      getPublicRooms(data.gameId).then(rooms => {
-        ws.send(JSON.stringify({ type: "INITIAL_ROOMS", rooms }));
-      });
+      const data = ws.data;
+      if (data.gameId) {
+        getPublicRooms(data.gameId)
+          .then(rooms => ws.send(JSON.stringify({ type: "INITIAL_ROOMS", rooms })))
+          .catch(e => log.error("initial rooms failed", { error: String(e) }));
+      }
     },
-    message(ws, message) {
-      // Lobby hiện tại không cần xử lý message từ client
+    message() {
+      // The lobby socket is broadcast-only.
     },
     close(ws) {
       connectedSockets.delete(ws);
@@ -164,4 +241,4 @@ const server = serve<{ gameId: string | null }>({
   },
 });
 
-console.log(`JSON Log: {"timestamp": "${new Date().toISOString()}", "service": "game-lobby", "level": "INFO", "message": "Server started on port ${PORT}"}`);
+log.info("lobby started", { port: PORT });

@@ -1,31 +1,28 @@
 # @ascii-game/game-configs
 
-**Purpose** — Central declarative configuration for every game in the universe. `GlobalGameRegistry` is the single source of truth for tick rates, player caps, room limits, map dimensions, and balance values (standards §10.3: the code here *is* the doc for those numbers).
+**Purpose** — The canonical registry (standards §10.3): `ManifestRegistry` aggregates every game's `GameManifest` (config, balance, docs metadata, sprites — authored in `packages/games/<id>/src/manifest.ts`), and `Topology` is the single source for worker ports and WS paths. The lobby validates against it, workers select from it, clients render from it, and `scripts/docgen.ts` generates the README tables, `docs/GAMES.md`, `docs/CODEMAP.md`, and `infra/nginx/nginx.conf` from it — the doc–code mapping in one place.
 
-**Status** — Implemented. It is the SSOT, but not all engines respect it yet: the zombie engine hardcodes a spawn cap that disagrees with `maxZombiesCount` defined here (review [F-20](../../docs/ARCHITECTURE_REVIEW.md)). Balance constants belong here, never in engine code.
+**Status** — Implemented. (`GlobalGameRegistry` and the balance-vs-engine drift class, F-33/F-20, are gone — balance now reaches engines only via `RoomInitConfig`.)
 
 **Public API / Endpoints**
 
-- `GameRegistryConfig` — shape of one game's config: `gameId`, `gameTitle`, `gameType` (`TURN_BASED` | `LOCKSTEP_REALTIME`), `tickRateHz`, `maxPlayers`, `maxRoomsAllowed`, optional `mapDimensions`, and a `balanceSheet` of per-game constants.
-- `GlobalGameRegistry` — the registry itself, keyed by game id: `starcraft-1`, `uno`, `zombie-invasion`, `aoe-1`. For concrete values, read `packages/game-configs/src/index.ts` directly — they are not restated in docs.
+- `ManifestRegistry` — `Record<gameId, GameManifest>`, keyed by `zombie-invasion`, `uno`, `aoe-1`, `starcraft-1`. Extended by `scripts/new-game.ts` via the `// docgen:registry` anchor.
+- `Topology` — worker port map + `workerWsUrl(gameId, publicOrigin?)` (dev: `ws://localhost:<port>`; prod: `wss://<origin>/ws/<gameId>/`).
 
 **Usage**
 
 ```ts
-import { GlobalGameRegistry } from "@ascii-game/game-configs";
+import { ManifestRegistry, workerWsUrl } from "@ascii-game/game-configs";
 
-const config = GlobalGameRegistry["zombie-invasion"];
-const tickIntervalMs = 1000 / config.tickRateHz;
-const cap = config.balanceSheet.maxZombiesCount;
+const manifest = ManifestRegistry["zombie-invasion"];
+const tickIntervalMs = 1000 / manifest.config.tickRateHz;
+const wsUrl = workerWsUrl("zombie-invasion", process.env.PUBLIC_ORIGIN);
 ```
 
-**Scripts**
-
-- `lint` — run ESLint over `src/`.
-- No tests yet (ROADMAP P0.3).
+**Scripts** — `lint` · `typecheck`.
 
 **Links**
 
-- Root [README](../../README.md) · [Services and ports](../../README.md#services-and-ports)
-- [ARCHITECTURE.md](../../ARCHITECTURE.md) · new-game workflow: [ENGINEERING_STANDARDS.md §12](../../docs/ENGINEERING_STANDARDS.md)
-- Related: [`shared-types`](../shared-types/README.md) · `game-logic-*` packages
+- Root [README](../../README.md) · [Services and ports](../../README.md#services-and-ports) (generated from `Topology`)
+- [docs/GAMES.md](../../docs/GAMES.md) (generated from the manifests) · new-game workflow: [ENGINEERING_STANDARDS.md §12](../../docs/ENGINEERING_STANDARDS.md)
+- Related: [`shared-types`](../shared-types/README.md) · `packages/games/*`

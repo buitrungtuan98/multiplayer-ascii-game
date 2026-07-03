@@ -1,0 +1,47 @@
+import { describe, expect, test } from "bun:test";
+import { PRNG } from "@ascii-game/core-math";
+import { zombieServer } from "@ascii-game/game-zombie-invasion/engine";
+import { simulate } from "../src/simulate";
+
+describe("simulator gates (zombie, 2 EASY bots)", () => {
+  test("determinism: same seed reproduces the replay hash; different seed diverges", () => {
+    const a = simulate(zombieServer, { seed: 42, bots: ["EASY", "EASY"], ticks: 600 });
+    const b = simulate(zombieServer, { seed: 42, bots: ["EASY", "EASY"], ticks: 600 });
+    const c = simulate(zombieServer, { seed: 43, bots: ["EASY", "EASY"], ticks: 600 });
+    expect(a.replayHash).toBe(b.replayHash);
+    expect(a.replayHash).not.toBe(c.replayHash);
+  });
+
+  test("liveness: the simulation progresses (bots seated, ticks advance, zombies spawn)", () => {
+    const r = simulate(zombieServer, { seed: 7, bots: ["EASY"], ticks: 300 });
+    expect(r.seats).toBe(1);
+    expect(r.finalTick).toBe(300);
+    expect(r.finalPhase).toBe("PLAYING"); // endless survival until 2b adds win/lose
+  });
+
+  test("bots actually act: heroes end up away from spawn", () => {
+    const cfg = zombieServer.manifest.config;
+    const engineConfig = {
+      roomId: "probe", gameId: cfg.gameId, maxPlayers: cfg.maxPlayers,
+      minPlayersToStart: cfg.minPlayersToStart, seed: 9, balance: cfg.balance,
+      mapDimensions: cfg.mapDimensions,
+    };
+    // Re-run a short sim manually to inspect the final state.
+    const engine = zombieServer.createEngine(engineConfig);
+    let state = engine.initialize();
+    state = engine.update(state, [
+      { type: "SYS_JOIN", playerId: "bot:sim:0", username: "B", kind: "BOT" },
+      { type: "SYS_START", playerId: "bot:sim:0" },
+    ], 0);
+    const bot = zombieServer.createBot!(state.seats[0], "EASY", engineConfig);
+    const prng = PRNG.fromState(12345);
+    for (let tick = 1; tick <= 300; tick++) {
+      const inputs = bot.onTick!(state, tick, prng);
+      inputs.forEach(i => { i.playerId = "bot:sim:0"; });
+      state = engine.update(state, inputs, tick);
+    }
+    const hero = state.entities.find(e => e.kind === "HERO")!;
+    const spawn = cfg.balance.heroSpawnFixed;
+    expect(Math.abs(hero.x - spawn.x) + Math.abs(hero.y - spawn.y)).toBeGreaterThan(0);
+  });
+});

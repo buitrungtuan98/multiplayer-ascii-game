@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | **Planned** (vocabulary: [ENGINEERING_STANDARDS.md §10.2](./ENGINEERING_STANDARDS.md)) — nothing in this document is built yet |
-| **Date** | 2026-07-02 |
+| **Status** | **Implemented** (2026-07-03, ROADMAP Phase 1 PR1→PR10; vocabulary: [ENGINEERING_STANDARDS.md §10.2](./ENGINEERING_STANDARDS.md)). Deltas from this design: per-game types/zod schemas are `shared-types` **subpath exports** (`@ascii-game/shared-types/games/<id>`, `…/schemas/<id>`) rather than single files; `GlobalGameRegistry` was retired for `ManifestRegistry`; `Bun.serve` wiring lives in `apps/game-server`, not `server-runtime` (STANDARDS §2 — packages never bind sockets); the deploy hardening leg (F-24) remains open ([ROADMAP.md](./ROADMAP.md) 1.8). As-built truth: [ARCHITECTURE.md](../ARCHITECTURE.md); this document remains the design rationale. |
+| **Date** | 2026-07-02 (implemented 2026-07-03) |
 | **Executes** | [ROADMAP.md](./ROADMAP.md) Phase 1; evidence for every problem cited: [ARCHITECTURE_REVIEW.md](./ARCHITECTURE_REVIEW.md) (F-xx ids) |
 | **Companions** | [BOTS.md](./BOTS.md) (bot/AI system on the seams defined here) · [designs/chicken-invaders.md](./designs/chicken-invaders.md) (first title built on this foundation) |
 

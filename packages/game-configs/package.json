@@ -1,7 +1,7 @@
 {
   "name": "@ascii-game/game-configs",
   "version": "1.0.0",
-  "description": "Trung tâm chứa cấu hình khai báo động cho mọi trò chơi",
+  "description": "Trung t\u00e2m ch\u1ee9a c\u1ea5u h\u00ecnh khai b\u00e1o \u0111\u1ed9ng cho m\u1ecdi tr\u00f2 ch\u01a1i",
   "main": "src/index.ts",
   "scripts": {
     "lint": "eslint src/",
@@ -12,5 +12,12 @@
     "@ascii-game/typescript-config": "workspace:*",
     "eslint": "^8.57.0",
     "@ascii-game/eslint-config": "workspace:*"
+  },
+  "dependencies": {
+    "@ascii-game/shared-types": "workspace:*",
+    "@ascii-game/game-zombie-invasion": "workspace:*",
+    "@ascii-game/game-uno": "workspace:*",
+    "@ascii-game/game-aoe-1": "workspace:*",
+    "@ascii-game/game-starcraft-1": "workspace:*"
   }
 }

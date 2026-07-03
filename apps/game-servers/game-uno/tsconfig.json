@@ -1,7 +1,0 @@
-{
-  "extends": "@ascii-game/typescript-config/base.json",
-  "compilerOptions": {
-    "noEmit": true
-  },
-  "include": ["src/**/*"]
-}

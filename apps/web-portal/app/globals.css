@@ -1,4 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&display=swap');
+/* External font CDN @import removed: it render-blocks the whole client when the CDN
+   is slow/unreachable (hydration never runs). Monospace fallbacks cover the look;
+   self-hosting the font is tracked in ROADMAP 1.8 hygiene. */
 @import '@ascii-game/ui-ascii/dist/global-crt.css';
 @tailwind base;
 @tailwind components;

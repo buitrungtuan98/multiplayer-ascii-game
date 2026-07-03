@@ -22,7 +22,12 @@ function getLobbyWsUrl(): string {
 }
 
 export default function Lobby({ params }: { params: { gameId: string } }) {
-  const [playerName, setPlayerName] = useState('Guest_' + (Date.now() % 9999));
+  // Random default must be set client-side only: computing it during SSR made the
+  // server and client HTML disagree (React hydration error #418).
+  const [playerName, setPlayerName] = useState('');
+  useEffect(() => {
+    setPlayerName(name => name || 'Guest_' + (Date.now() % 9999));
+  }, []);
   const [roomType, setRoomType] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC');
   const [blink, setBlink] = useState(true);
   const [publicRooms, setPublicRooms] = useState<RoomMetadata[]>([]);
@@ -89,15 +94,37 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
       }
 
       const data = await res.json();
-      window.location.href = `/join/${data.roomId}?hostId=${encodeURIComponent(data.hostId)}&hostName=${encodeURIComponent(playerName)}&game=${params.gameId}&workerPort=${data.workerPort}`;
+      // Store the credentials for the game shell — never in URLs.
+      sessionStorage.setItem(`asciigame:${data.roomId}`, JSON.stringify({
+        token: data.token, playerId: data.playerId, wsUrl: data.wsUrl, gameId: data.gameId,
+      }));
+      window.location.href = `/play/${data.roomId}`;
     } catch (err) {
       console.error(err);
       setErrorMsg('Không thể kết nối đến máy chủ Sảnh chờ.');
     }
   };
 
-  const handleJoin = (roomId: string) => {
-    window.location.href = `/join/${roomId}?game=${params.gameId}`;
+  const handleJoin = async (roomId: string) => {
+    try {
+      const res = await fetch(`${getLobbyApiUrl()}/api/join-room`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId, username: playerName.trim() || 'Guest' }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        sessionStorage.setItem(`asciigame:${roomId}`, JSON.stringify({
+          token: data.token, playerId: data.playerId, wsUrl: data.wsUrl, gameId: data.gameId,
+        }));
+        window.location.href = `/play/${roomId}`;
+        return;
+      }
+      setErrorMsg('Không thể tham gia phòng.');
+    } catch (err) {
+      console.error(err);
+      setErrorMsg('Không thể kết nối đến máy chủ Sảnh chờ.');
+    }
   };
 
   return (

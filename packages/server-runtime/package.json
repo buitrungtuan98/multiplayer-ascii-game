@@ -1,0 +1,25 @@
+{
+  "name": "@ascii-game/server-runtime",
+  "version": "1.0.0",
+  "description": "Generic game-room runtime: FSM with explicit START, tick driver, seats/bots, token auth, validated input pipeline, disconnect GC, per-game persistence, telemetry",
+  "main": "src/index.ts",
+  "scripts": {
+    "lint": "eslint src/",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@ascii-game/shared-types": "workspace:*",
+    "@ascii-game/core-math": "workspace:*",
+    "@ascii-game/game-engine-sdk": "workspace:*",
+    "ioredis": "^5.3.2",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.4.0",
+    "@ascii-game/typescript-config": "workspace:*",
+    "eslint": "^8.57.0",
+    "@ascii-game/eslint-config": "workspace:*"
+  }
+}

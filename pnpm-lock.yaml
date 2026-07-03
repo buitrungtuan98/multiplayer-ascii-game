@@ -17,6 +17,12 @@ importers:
       '@ascii-game/game-configs':
         specifier: workspace:*
         version: link:../../packages/game-configs
+      '@ascii-game/game-zombie-invasion':
+        specifier: workspace:*
+        version: link:../../packages/games/zombie-invasion
+      '@ascii-game/server-runtime':
+        specifier: workspace:*
+        version: link:../../packages/server-runtime
       '@ascii-game/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -34,24 +40,39 @@ importers:
         specifier: ^5.4.0
         version: 5.9.3
 
-  apps/game-servers/core-socket:
+  apps/game-server:
     dependencies:
+      '@ascii-game/game-aoe-1':
+        specifier: workspace:*
+        version: link:../../packages/games/aoe-1
       '@ascii-game/game-configs':
         specifier: workspace:*
-        version: link:../../../packages/game-configs
+        version: link:../../packages/game-configs
+      '@ascii-game/game-engine-sdk':
+        specifier: workspace:*
+        version: link:../../packages/game-engine-sdk
+      '@ascii-game/game-starcraft-1':
+        specifier: workspace:*
+        version: link:../../packages/games/starcraft-1
+      '@ascii-game/game-uno':
+        specifier: workspace:*
+        version: link:../../packages/games/uno
+      '@ascii-game/game-zombie-invasion':
+        specifier: workspace:*
+        version: link:../../packages/games/zombie-invasion
+      '@ascii-game/server-runtime':
+        specifier: workspace:*
+        version: link:../../packages/server-runtime
       '@ascii-game/shared-types':
         specifier: workspace:*
-        version: link:../../../packages/shared-types
-      ioredis:
-        specifier: ^5.3.2
-        version: 5.11.1
+        version: link:../../packages/shared-types
     devDependencies:
       '@ascii-game/eslint-config':
         specifier: workspace:*
-        version: link:../../../packages/eslint-config
+        version: link:../../packages/eslint-config
       '@ascii-game/typescript-config':
         specifier: workspace:*
-        version: link:../../../packages/typescript-config
+        version: link:../../packages/typescript-config
       '@types/bun':
         specifier: latest
         version: 1.3.14
@@ -62,126 +83,17 @@ importers:
         specifier: ^5.4.0
         version: 5.9.3
 
-  apps/game-servers/game-rts-aoe:
-    dependencies:
-      '@ascii-game/core-socket':
-        specifier: workspace:*
-        version: link:../core-socket
-      '@ascii-game/game-configs':
-        specifier: workspace:*
-        version: link:../../../packages/game-configs
-      '@ascii-game/game-logic-aoe':
-        specifier: workspace:*
-        version: link:../../../packages/game-logic-aoe
-      '@ascii-game/shared-types':
-        specifier: workspace:*
-        version: link:../../../packages/shared-types
-      ioredis:
-        specifier: ^5.3.2
-        version: 5.11.1
-    devDependencies:
-      '@ascii-game/typescript-config':
-        specifier: workspace:*
-        version: link:../../../packages/typescript-config
-      '@types/bun':
-        specifier: latest
-        version: 1.3.14
-      typescript:
-        specifier: ^5.4.0
-        version: 5.9.3
-
-  apps/game-servers/game-rts-sc:
-    dependencies:
-      '@ascii-game/core-socket':
-        specifier: workspace:*
-        version: link:../core-socket
-      '@ascii-game/game-configs':
-        specifier: workspace:*
-        version: link:../../../packages/game-configs
-      '@ascii-game/game-logic-starcraft':
-        specifier: workspace:*
-        version: link:../../../packages/game-logic-starcraft
-      '@ascii-game/shared-types':
-        specifier: workspace:*
-        version: link:../../../packages/shared-types
-      ioredis:
-        specifier: ^5.3.2
-        version: 5.11.1
-    devDependencies:
-      '@ascii-game/typescript-config':
-        specifier: workspace:*
-        version: link:../../../packages/typescript-config
-      '@types/bun':
-        specifier: latest
-        version: 1.3.14
-      typescript:
-        specifier: ^5.4.0
-        version: 5.9.3
-
-  apps/game-servers/game-uno:
-    dependencies:
-      '@ascii-game/core-socket':
-        specifier: workspace:*
-        version: link:../core-socket
-      '@ascii-game/game-configs':
-        specifier: workspace:*
-        version: link:../../../packages/game-configs
-      '@ascii-game/game-logic-uno':
-        specifier: workspace:*
-        version: link:../../../packages/game-logic-uno
-      '@ascii-game/shared-types':
-        specifier: workspace:*
-        version: link:../../../packages/shared-types
-      ioredis:
-        specifier: ^5.3.2
-        version: 5.11.1
-    devDependencies:
-      '@ascii-game/typescript-config':
-        specifier: workspace:*
-        version: link:../../../packages/typescript-config
-      '@types/bun':
-        specifier: latest
-        version: 1.3.14
-      typescript:
-        specifier: ^5.4.0
-        version: 5.9.3
-
-  apps/game-servers/game-zombie:
-    dependencies:
-      '@ascii-game/core-socket':
-        specifier: workspace:*
-        version: link:../core-socket
-      '@ascii-game/game-configs':
-        specifier: workspace:*
-        version: link:../../../packages/game-configs
-      '@ascii-game/game-logic-zombie':
-        specifier: workspace:*
-        version: link:../../../packages/game-logic-zombie
-      '@ascii-game/shared-types':
-        specifier: workspace:*
-        version: link:../../../packages/shared-types
-      ioredis:
-        specifier: ^5.3.2
-        version: 5.11.1
-    devDependencies:
-      '@ascii-game/typescript-config':
-        specifier: workspace:*
-        version: link:../../../packages/typescript-config
-      '@types/bun':
-        specifier: latest
-        version: 1.3.14
-      typescript:
-        specifier: ^5.4.0
-        version: 5.9.3
-
   apps/home-page:
     dependencies:
+      '@ascii-game/game-configs':
+        specifier: workspace:*
+        version: link:../../packages/game-configs
       '@ascii-game/ui-ascii':
         specifier: workspace:^
         version: link:../../packages/ui-ascii
       lucide-react:
-        specifier: ^1.22.0
-        version: 1.22.0(react@18.3.1)
+        specifier: ^0.378.0
+        version: 0.378.0(react@18.3.1)
       next:
         specifier: 14.2.3
         version: 14.2.3(@playwright/test@1.61.1)(react-dom@18.3.1)(react@18.3.1)
@@ -234,9 +146,24 @@ importers:
       '@ascii-game/core-math':
         specifier: workspace:*
         version: link:../../packages/core-math
+      '@ascii-game/game-aoe-1':
+        specifier: workspace:*
+        version: link:../../packages/games/aoe-1
+      '@ascii-game/game-client-sdk':
+        specifier: workspace:*
+        version: link:../../packages/game-client-sdk
       '@ascii-game/game-configs':
         specifier: workspace:*
         version: link:../../packages/game-configs
+      '@ascii-game/game-starcraft-1':
+        specifier: workspace:*
+        version: link:../../packages/games/starcraft-1
+      '@ascii-game/game-uno':
+        specifier: workspace:*
+        version: link:../../packages/games/uno
+      '@ascii-game/game-zombie-invasion':
+        specifier: workspace:*
+        version: link:../../packages/games/zombie-invasion
       '@ascii-game/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -338,7 +265,54 @@ importers:
         specifier: ^8.57.0
         version: 8.57.1
 
+  packages/game-client-sdk:
+    dependencies:
+      '@ascii-game/ascii-renderer':
+        specifier: workspace:*
+        version: link:../ascii-renderer
+      '@ascii-game/core-math':
+        specifier: workspace:*
+        version: link:../core-math
+      '@ascii-game/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+    devDependencies:
+      '@ascii-game/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@ascii-game/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      '@types/bun':
+        specifier: latest
+        version: 1.3.14
+      '@types/react':
+        specifier: ^18.2.0
+        version: 18.3.31
+      eslint:
+        specifier: ^8.57.0
+        version: 8.57.1
+      typescript:
+        specifier: ^5.4.0
+        version: 5.9.3
+
   packages/game-configs:
+    dependencies:
+      '@ascii-game/game-aoe-1':
+        specifier: workspace:*
+        version: link:../games/aoe-1
+      '@ascii-game/game-starcraft-1':
+        specifier: workspace:*
+        version: link:../games/starcraft-1
+      '@ascii-game/game-uno':
+        specifier: workspace:*
+        version: link:../games/uno
+      '@ascii-game/game-zombie-invasion':
+        specifier: workspace:*
+        version: link:../games/zombie-invasion
+      '@ascii-game/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
     devDependencies:
       '@ascii-game/eslint-config':
         specifier: workspace:*
@@ -353,11 +327,45 @@ importers:
         specifier: ^5.4.0
         version: 5.9.3
 
-  packages/game-logic-aoe:
+  packages/game-engine-sdk:
     dependencies:
       '@ascii-game/core-math':
         specifier: workspace:*
         version: link:../core-math
+      '@ascii-game/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      '@ascii-game/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@ascii-game/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      '@types/bun':
+        specifier: latest
+        version: 1.3.14
+      eslint:
+        specifier: ^8.57.0
+        version: 8.57.1
+      typescript:
+        specifier: ^5.4.0
+        version: 5.9.3
+
+  packages/game-simulator:
+    dependencies:
+      '@ascii-game/core-math':
+        specifier: workspace:*
+        version: link:../core-math
+      '@ascii-game/game-engine-sdk':
+        specifier: workspace:*
+        version: link:../game-engine-sdk
+      '@ascii-game/game-zombie-invasion':
+        specifier: workspace:*
+        version: link:../games/zombie-invasion
       '@ascii-game/shared-types':
         specifier: workspace:*
         version: link:../shared-types
@@ -378,21 +386,33 @@ importers:
         specifier: ^5.4.0
         version: 5.9.3
 
-  packages/game-logic-starcraft:
+  packages/games/aoe-1:
     dependencies:
+      '@ascii-game/ascii-renderer':
+        specifier: workspace:*
+        version: link:../../ascii-renderer
       '@ascii-game/core-math':
         specifier: workspace:*
-        version: link:../core-math
+        version: link:../../core-math
+      '@ascii-game/game-client-sdk':
+        specifier: workspace:*
+        version: link:../../game-client-sdk
+      '@ascii-game/game-engine-sdk':
+        specifier: workspace:*
+        version: link:../../game-engine-sdk
       '@ascii-game/shared-types':
         specifier: workspace:*
-        version: link:../shared-types
+        version: link:../../shared-types
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
     devDependencies:
       '@ascii-game/eslint-config':
         specifier: workspace:*
-        version: link:../eslint-config
+        version: link:../../eslint-config
       '@ascii-game/typescript-config':
         specifier: workspace:*
-        version: link:../typescript-config
+        version: link:../../typescript-config
       '@types/bun':
         specifier: latest
         version: 1.3.14
@@ -403,21 +423,33 @@ importers:
         specifier: ^5.4.0
         version: 5.9.3
 
-  packages/game-logic-uno:
+  packages/games/starcraft-1:
     dependencies:
+      '@ascii-game/ascii-renderer':
+        specifier: workspace:*
+        version: link:../../ascii-renderer
       '@ascii-game/core-math':
         specifier: workspace:*
-        version: link:../core-math
+        version: link:../../core-math
+      '@ascii-game/game-client-sdk':
+        specifier: workspace:*
+        version: link:../../game-client-sdk
+      '@ascii-game/game-engine-sdk':
+        specifier: workspace:*
+        version: link:../../game-engine-sdk
       '@ascii-game/shared-types':
         specifier: workspace:*
-        version: link:../shared-types
+        version: link:../../shared-types
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
     devDependencies:
       '@ascii-game/eslint-config':
         specifier: workspace:*
-        version: link:../eslint-config
+        version: link:../../eslint-config
       '@ascii-game/typescript-config':
         specifier: workspace:*
-        version: link:../typescript-config
+        version: link:../../typescript-config
       '@types/bun':
         specifier: latest
         version: 1.3.14
@@ -428,21 +460,33 @@ importers:
         specifier: ^5.4.0
         version: 5.9.3
 
-  packages/game-logic-zombie:
+  packages/games/uno:
     dependencies:
+      '@ascii-game/ascii-renderer':
+        specifier: workspace:*
+        version: link:../../ascii-renderer
       '@ascii-game/core-math':
         specifier: workspace:*
-        version: link:../core-math
+        version: link:../../core-math
+      '@ascii-game/game-client-sdk':
+        specifier: workspace:*
+        version: link:../../game-client-sdk
+      '@ascii-game/game-engine-sdk':
+        specifier: workspace:*
+        version: link:../../game-engine-sdk
       '@ascii-game/shared-types':
         specifier: workspace:*
-        version: link:../shared-types
+        version: link:../../shared-types
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
     devDependencies:
       '@ascii-game/eslint-config':
         specifier: workspace:*
-        version: link:../eslint-config
+        version: link:../../eslint-config
       '@ascii-game/typescript-config':
         specifier: workspace:*
-        version: link:../typescript-config
+        version: link:../../typescript-config
       '@types/bun':
         specifier: latest
         version: 1.3.14
@@ -453,7 +497,60 @@ importers:
         specifier: ^5.4.0
         version: 5.9.3
 
-  packages/lockstep-engine:
+  packages/games/zombie-invasion:
+    dependencies:
+      '@ascii-game/ascii-renderer':
+        specifier: workspace:*
+        version: link:../../ascii-renderer
+      '@ascii-game/core-math':
+        specifier: workspace:*
+        version: link:../../core-math
+      '@ascii-game/game-client-sdk':
+        specifier: workspace:*
+        version: link:../../game-client-sdk
+      '@ascii-game/game-engine-sdk':
+        specifier: workspace:*
+        version: link:../../game-engine-sdk
+      '@ascii-game/shared-types':
+        specifier: workspace:*
+        version: link:../../shared-types
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      '@ascii-game/eslint-config':
+        specifier: workspace:*
+        version: link:../../eslint-config
+      '@ascii-game/typescript-config':
+        specifier: workspace:*
+        version: link:../../typescript-config
+      '@types/bun':
+        specifier: latest
+        version: 1.3.14
+      eslint:
+        specifier: ^8.57.0
+        version: 8.57.1
+      typescript:
+        specifier: ^5.4.0
+        version: 5.9.3
+
+  packages/server-runtime:
+    dependencies:
+      '@ascii-game/core-math':
+        specifier: workspace:*
+        version: link:../core-math
+      '@ascii-game/game-engine-sdk':
+        specifier: workspace:*
+        version: link:../game-engine-sdk
+      '@ascii-game/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+      ioredis:
+        specifier: ^5.3.2
+        version: 5.11.1
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
     devDependencies:
       '@ascii-game/eslint-config':
         specifier: workspace:*
@@ -461,6 +558,9 @@ importers:
       '@ascii-game/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
+      '@types/bun':
+        specifier: latest
+        version: 1.3.14
       eslint:
         specifier: ^8.57.0
         version: 8.57.1
@@ -469,6 +569,10 @@ importers:
         version: 5.9.3
 
   packages/shared-types:
+    dependencies:
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
     devDependencies:
       '@ascii-game/eslint-config':
         specifier: workspace:*
@@ -488,8 +592,8 @@ importers:
   packages/ui-ascii:
     dependencies:
       lucide-react:
-        specifier: ^0.300.0
-        version: 0.300.0(react@18.3.1)
+        specifier: ^0.378.0
+        version: 0.378.0(react@18.3.1)
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -3045,26 +3149,10 @@ packages:
     resolution: {integrity: sha512-JNAzZcXrCt42VGLuYz0zfAzDfAvJWW6AfYlDBQyDV5DClI2m5sAmK+OIO7s59XfsRsWHp02jAJrRadPRGTt6SQ==}
     dev: true
 
-  /lucide-react@0.300.0(react@18.3.1):
-    resolution: {integrity: sha512-rQxUUCmWAvNLoAsMZ5j04b2+OJv6UuNLYMY7VK0eVlm4aTwUEjEEHc09/DipkNIlhXUSDn2xoyIzVT0uh7dRsg==}
-    peerDependencies:
-      react: ^16.5.1 || ^17.0.0 || ^18.0.0
-    dependencies:
-      react: 18.3.1
-    dev: false
-
   /lucide-react@0.378.0(react@18.3.1):
     resolution: {integrity: sha512-u6EPU8juLUk9ytRcyapkWI18epAv3RU+6+TC23ivjR0e+glWKBobFeSgRwOIJihzktILQuy6E0E80P2jVTDR5g==}
     peerDependencies:
       react: ^16.5.1 || ^17.0.0 || ^18.0.0
-    dependencies:
-      react: 18.3.1
-    dev: false
-
-  /lucide-react@1.22.0(react@18.3.1):
-    resolution: {integrity: sha512-c9o3l0PiNcgOQDW4F31BEYHudE7kgxVt3o30qMl36ZPwTxXlGB4QnLilhERvVM4uh/pl5MDyY1/gzZSYcHDtBg==}
-    peerDependencies:
-      react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
     dependencies:
       react: 18.3.1
     dev: false
@@ -4060,3 +4148,7 @@ packages:
   /yocto-queue@0.1.0:
     resolution: {integrity: sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q==}
     engines: {node: '>=10'}
+
+  /zod@3.25.76:
+    resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
+    dev: false
