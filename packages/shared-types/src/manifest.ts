@@ -1,0 +1,71 @@
+// The GameManifest is the keystone of the foundation (docs/FOUNDATION.md §2): one
+// per-game declaration that the runtime executes, the lobby validates against, the
+// client renders from, and docgen documents. Data-only — safe on server and client.
+
+export type GamePhase = 'LOBBY' | 'STARTING' | 'PLAYING' | 'FINISHED';
+export type SeedPolicy = 'RANDOM_PER_ROOM' | 'FIXED_DEBUG';
+export type PersistencePolicy = 'EPHEMERAL' | 'REDIS_SNAPSHOT';
+
+export type BotDifficulty = 'EASY' | 'MEDIUM' | 'HARD' | 'INSANE';
+
+/** Difficulty = data (docs/BOTS.md §1.3). All values integer / fixed-point (×1000). */
+export interface BotDifficultyProfile {
+  reactionDelayTicks: number;      // bot re-plans every N ticks
+  actionsPerSecondFixed: number;   // APS cap ×1000 (2500 = 2.5 actions/s), token bucket
+  mistakeRatePermille: number;     // 0..1000: chance per decision to take a random LEGAL action
+  aimJitterFixed: number;          // max ± fixed-point offset applied to targeted coordinates
+  strategyTier: number;            // 0..3: index into scripted strategy tables
+  lookaheadDepth: number;          // plies of simulated update (turn-based)
+  thinkDelayTicksMin: number;      // turn-based humanizing delay in scheduler ticks (never wall clock)
+  thinkDelayTicksMax: number;
+}
+
+export interface GameConfig<TBalance = Record<string, number>> {
+  gameId: string;
+  gameTitle: string;
+  gameType: 'TURN_BASED' | 'LOCKSTEP_REALTIME';
+  tickRateHz: number;               // 0 ⇒ event-driven (turn-based)
+  maxPlayers: number;
+  minPlayersToStart: number;
+  maxRoomsAllowed: number;
+  mapDimensions?: { x: number; y: number };  // fixed-point (×1000)
+  balance: TBalance;                // typed per game; delivered to the engine via RoomInitConfig
+  botSupport?: {
+    maxBots: number;
+    profiles: Partial<Record<BotDifficulty, BotDifficultyProfile>>;
+  };
+  seedPolicy: SeedPolicy;
+  persistence: PersistencePolicy;
+  turnTimerMs?: number;             // TURN_BASED only
+}
+
+/** docgen source (docs/FOUNDATION.md §7) */
+export interface GameDocsMeta {
+  description: string;
+  controls: { input: string; action: string }[];
+  status: 'Implemented' | 'Partial' | 'Planned' | 'Broken' | 'Deprecated';
+}
+
+export type SpriteManifest = Record<string, {
+  text: string;
+  color: string;
+  font?: string;
+  frames?: string[];                // animation frames (text variants)
+}>;
+
+export interface GameManifest<TBalance = Record<string, number>> {
+  config: GameConfig<TBalance>;
+  docs: GameDocsMeta;
+  sprites: SpriteManifest;
+}
+
+/** GameRoomConfig v2 — everything an engine needs to build a room deterministically. */
+export interface RoomInitConfig<TBalance = Record<string, number>> {
+  roomId: string;
+  gameId: string;
+  maxPlayers: number;
+  minPlayersToStart: number;
+  seed: number;
+  balance: TBalance;
+  mapDimensions?: { x: number; y: number };
+}

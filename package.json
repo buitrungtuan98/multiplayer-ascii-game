@@ -5,7 +5,8 @@
   "workspaces": [
     "apps/*",
     "apps/game-servers/*",
-    "packages/*"
+    "packages/*",
+    "packages/games/*"
   ],
   "scripts": {
     "build": "turbo run build",

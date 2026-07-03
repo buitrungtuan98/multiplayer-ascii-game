@@ -1,7 +1,7 @@
 {
   "name": "@ascii-game/shared-types",
   "version": "1.0.0",
-  "description": "Single Source of Truth cho toàn bộ Interface, Type và Dữ liệu truyền tải qua mạng",
+  "description": "Single Source of Truth cho to\u00e0n b\u1ed9 Interface, Type v\u00e0 D\u1eef li\u1ec7u truy\u1ec1n t\u1ea3i qua m\u1ea1ng",
   "main": "src/index.ts",
   "scripts": {
     "lint": "eslint src/",
@@ -12,5 +12,8 @@
     "@ascii-game/typescript-config": "workspace:*",
     "eslint": "^8.57.0",
     "@ascii-game/eslint-config": "workspace:*"
+  },
+  "dependencies": {
+    "zod": "^3.23.8"
   }
 }

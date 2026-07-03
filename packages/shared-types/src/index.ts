@@ -52,6 +52,11 @@ export * from "./uno";
 export * from "./zombie";
 export * from "./aoe";
 export * from "./starcraft";
+// Foundation types (docs/FOUNDATION.md; legacy per-game types above are removed at cutover)
+export * from "./manifest";
+export * from "./engine";
+export * from "./protocol";
+export * from "./games/zombie-invasion";
 export interface ChecksumPayload {
   cmd: "STATE_CHECKSUM";
   playerId: string;

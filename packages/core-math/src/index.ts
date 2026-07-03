@@ -30,6 +30,18 @@ export class PRNG {
     const offset = this.next() % diff;
     return min + offset;
   }
+
+  // For a Lehmer LCG the full generator state IS the seed word. These accessors let
+  // engines carry RNG position inside serialized game state (BaseGameState.rngState),
+  // so snapshots/goldens replay identically (F-32).
+  public getState(): number {
+    return this.seed;
+  }
+  public static fromState(state: number): PRNG {
+    const p = new PRNG(1);
+    p.seed = state;
+    return p;
+  }
 }
 
 export class Vector2 {
