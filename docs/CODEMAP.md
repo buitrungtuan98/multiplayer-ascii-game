@@ -17,6 +17,7 @@
 | `packages/game-engine-sdk` | @ascii-game/game-engine-sdk | Engine SDK: BaseGameEngine lifecycle, MovementSystem, canonical serialization, golden-master harness |
 | `packages/game-simulator` | @ascii-game/game-simulator | Headless bot-vs-bot simulation harness: determinism, liveness, and balance gates (never deployed) |
 | `packages/games/aoe-1` | @ascii-game/game-aoe-1 | Age of Empires ASCII RTS: manifest, engine, bot, client module |
+| `packages/games/chicken-invaders` | @ascii-game/game-chicken-invaders | Chicken Invaders ASCII: manifest, engine, bot, and client module |
 | `packages/games/starcraft-1` | @ascii-game/game-starcraft-1 | StarCraft ASCII RTS: manifest, engine, bot, client module |
 | `packages/games/uno` | @ascii-game/game-uno | Terminal UNO board game: manifest, engine, bot, client module |
 | `packages/games/zombie-invasion` | @ascii-game/game-zombie-invasion | Zombie Invasion co-op survival: manifest, engine, bot, and client module |

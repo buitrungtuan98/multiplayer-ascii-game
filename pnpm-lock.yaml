@@ -45,6 +45,9 @@ importers:
       '@ascii-game/game-aoe-1':
         specifier: workspace:*
         version: link:../../packages/games/aoe-1
+      '@ascii-game/game-chicken-invaders':
+        specifier: workspace:*
+        version: link:../../packages/games/chicken-invaders
       '@ascii-game/game-configs':
         specifier: workspace:*
         version: link:../../packages/game-configs
@@ -149,6 +152,9 @@ importers:
       '@ascii-game/game-aoe-1':
         specifier: workspace:*
         version: link:../../packages/games/aoe-1
+      '@ascii-game/game-chicken-invaders':
+        specifier: workspace:*
+        version: link:../../packages/games/chicken-invaders
       '@ascii-game/game-client-sdk':
         specifier: workspace:*
         version: link:../../packages/game-client-sdk
@@ -301,6 +307,9 @@ importers:
       '@ascii-game/game-aoe-1':
         specifier: workspace:*
         version: link:../games/aoe-1
+      '@ascii-game/game-chicken-invaders':
+        specifier: workspace:*
+        version: link:../games/chicken-invaders
       '@ascii-game/game-starcraft-1':
         specifier: workspace:*
         version: link:../games/starcraft-1
@@ -360,6 +369,9 @@ importers:
       '@ascii-game/core-math':
         specifier: workspace:*
         version: link:../core-math
+      '@ascii-game/game-chicken-invaders':
+        specifier: workspace:*
+        version: link:../games/chicken-invaders
       '@ascii-game/game-engine-sdk':
         specifier: workspace:*
         version: link:../game-engine-sdk
@@ -390,6 +402,43 @@ importers:
         version: 5.9.3
 
   packages/games/aoe-1:
+    dependencies:
+      '@ascii-game/ascii-renderer':
+        specifier: workspace:*
+        version: link:../../ascii-renderer
+      '@ascii-game/core-math':
+        specifier: workspace:*
+        version: link:../../core-math
+      '@ascii-game/game-client-sdk':
+        specifier: workspace:*
+        version: link:../../game-client-sdk
+      '@ascii-game/game-engine-sdk':
+        specifier: workspace:*
+        version: link:../../game-engine-sdk
+      '@ascii-game/shared-types':
+        specifier: workspace:*
+        version: link:../../shared-types
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      '@ascii-game/eslint-config':
+        specifier: workspace:*
+        version: link:../../eslint-config
+      '@ascii-game/typescript-config':
+        specifier: workspace:*
+        version: link:../../typescript-config
+      '@types/bun':
+        specifier: latest
+        version: 1.3.14
+      eslint:
+        specifier: ^8.57.0
+        version: 8.57.1
+      typescript:
+        specifier: ^5.4.0
+        version: 5.9.3
+
+  packages/games/chicken-invaders:
     dependencies:
       '@ascii-game/ascii-renderer':
         specifier: workspace:*

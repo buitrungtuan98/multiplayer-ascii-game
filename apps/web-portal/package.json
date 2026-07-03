@@ -22,7 +22,8 @@
     "@ascii-game/game-zombie-invasion": "workspace:*",
     "@ascii-game/game-uno": "workspace:*",
     "@ascii-game/game-aoe-1": "workspace:*",
-    "@ascii-game/game-starcraft-1": "workspace:*"
+    "@ascii-game/game-starcraft-1": "workspace:*",
+    "@ascii-game/game-chicken-invaders": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",

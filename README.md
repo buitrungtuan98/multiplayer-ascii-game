@@ -26,6 +26,7 @@ Full description: [ARCHITECTURE.md](./ARCHITECTURE.md).
 | Terminal UNO | `uno` | TURN_BASED | event | 2–10 | EASY/MEDIUM/HARD/INSANE | Implemented |
 | Age of Empires 1 ASCII Edition | `aoe-1` | LOCKSTEP_REALTIME | 15 | 1–8 | — | Partial |
 | StarCraft ASCII Edition | `starcraft-1` | LOCKSTEP_REALTIME | 15 | 1–8 | — | Partial |
+| Chicken Invaders ASCII | `chicken-invaders` | LOCKSTEP_REALTIME | 30 | 1–4 | EASY/MEDIUM/HARD/INSANE | Implemented |
 <!-- docgen:end:game-catalog -->
 
 ## Services and ports
@@ -42,6 +43,7 @@ Full description: [ARCHITECTURE.md](./ARCHITECTURE.md).
 | `game-worker-2` | Generic worker (`GAME_ID=zombie-invasion`) | 8082 | Bun |
 | `game-worker-3` | Generic worker (`GAME_ID=aoe-1`) | 8083 | Bun |
 | `game-worker-4` | Generic worker (`GAME_ID=starcraft-1`) | 8084 | Bun |
+| `game-worker-5` | Generic worker (`GAME_ID=chicken-invaders`) | 8085 | Bun |
 | `redis-state-engine` | Room metadata + state (no persistence) | 6379 | Redis (alpine) |
 | `nginx-gateway` | Reverse proxy / WS routing | 80 (internal) | nginx |
 | `cf-tunnel-1/2` | Cloudflare Tunnel daemons | — | cloudflared |

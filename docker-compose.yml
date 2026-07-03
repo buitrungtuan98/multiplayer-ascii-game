@@ -155,3 +155,20 @@ services:
       - game-internal-net
     depends_on:
       - redis-state-engine
+
+  game-worker-chicken-invaders:
+    image: ascii-game-server:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["bun", "run", "apps/game-server/src/index.ts"]
+    container_name: ascii-game-worker-chicken-invaders
+    restart: always
+    environment:
+      - GAME_ID=chicken-invaders
+      - WORKER_PORT=8085
+      - REDIS_URL=redis://redis-state-engine:6379
+    networks:
+      - game-internal-net
+    depends_on:
+      - redis-state-engine

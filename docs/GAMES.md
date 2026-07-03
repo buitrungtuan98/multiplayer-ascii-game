@@ -143,3 +143,69 @@
 | `mutaliskHp` | `120` |
 | `groundSpeedFixed` | `200` |
 | `flySpeedFixed` | `400` |
+
+## Chicken Invaders ASCII (`chicken-invaders`)
+
+**Status:** Implemented — Chicken Invaders-style fixed shooter: formations of chickens sweep overhead in SWAY/WHEEL/DIVE patterns, eggs rain down, drops upgrade your gun, and a boss arrives every 5th wave. Endless co-op waves — shared defeat, score is the goal.
+
+| | |
+|---|---|
+| Type | LOCKSTEP_REALTIME |
+| Tick rate | 30 Hz |
+| Players | 1–4 |
+| Bots | up to 3 (EASY, MEDIUM, HARD, INSANE) |
+| Map | 80000×50000 (fixed-point) |
+| Persistence | EPHEMERAL |
+
+**Controls**
+
+| Input | Action |
+|---|---|
+| A/D or ←/→ | Move your ship |
+| Space (or click) | Fire |
+| M | Launch a missile (clears eggs, blasts the screen) |
+
+**Balance** *(source: `packages/games/chicken-invaders/src/manifest.ts`)*
+
+| Constant | Value |
+|---|---|
+| `shipSpeedFixed` | `1500` |
+| `shipYFixed` | `46000` |
+| `shipHitRadiusFixed` | `2500` |
+| `fireCooldownTicks` | `[8,7,6,5]` |
+| `shotSpeedFixed` | `2500` |
+| `shotDamage` | `1000` |
+| `shotHitRadiusFixed` | `3000` |
+| `chickenBaseHp` | `2000` |
+| `chickenHpPerWave` | `500` |
+| `formationCols` | `8` |
+| `formationRows` | `3` |
+| `slotSpacingXFixed` | `8000` |
+| `slotSpacingYFixed` | `5000` |
+| `swayAmplitudeFixed` | `8000` |
+| `swayPeriodTicks` | `240` |
+| `descentPerTickFixed` | `20` |
+| `descentMaxFixed` | `12000` |
+| `wheelRadiusFixed` | `6000` |
+| `wheelPeriodTicks` | `360` |
+| `divePeriodTicks` | `150` |
+| `diveDepthFixed` | `25000` |
+| `eggRatePermilleBase` | `3` |
+| `eggRatePermillePerWave` | `1` |
+| `eggRatePermilleCap` | `15` |
+| `eggFallSpeedFixed` | `800` |
+| `dropRatesPermille` | `{"gift":120,"food":300,"missile":40}` |
+| `dropFallSpeedFixed` | `600` |
+| `dropPickupRadiusFixed` | `3000` |
+| `missileDamage` | `10000` |
+| `bossEveryNWaves` | `5` |
+| `bossBaseHp` | `60000` |
+| `bossHpPerBoss` | `20000` |
+| `bossYFixed` | `12000` |
+| `bossSpeedFixed` | `600` |
+| `bossHitRadiusFixed` | `6000` |
+| `bossEggRatePermille` | `30` |
+| `livesStart` | `3` |
+| `respawnTicks` | `60` |
+| `waveGraceTicks` | `90` |
+| `scoreTable` | `{"chicken":100,"boss":5000,"food":50}` |

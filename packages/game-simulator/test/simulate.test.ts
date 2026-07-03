@@ -1,8 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { PRNG } from "@ascii-game/core-math";
+import { chickenInvadersServer } from "@ascii-game/game-chicken-invaders/engine";
 import { unoServer } from "@ascii-game/game-uno/engine";
 import { zombieServer } from "@ascii-game/game-zombie-invasion/engine";
 import { simulate } from "../src/simulate";
+
+describe("simulator gates (chicken invaders — new title, ROADMAP 2c)", () => {
+  test("determinism + liveness: 10k-tick wingman run, stable replay hash", () => {
+    const a = simulate(chickenInvadersServer, { seed: 5, bots: ["HARD", "MEDIUM"], ticks: 10_000 });
+    const b = simulate(chickenInvadersServer, { seed: 5, bots: ["HARD", "MEDIUM"], ticks: 10_000 });
+    const c = simulate(chickenInvadersServer, { seed: 6, bots: ["HARD", "MEDIUM"], ticks: 10_000 });
+    expect(a.replayHash).toBe(b.replayHash);
+    expect(a.replayHash).not.toBe(c.replayHash);
+    expect(["PLAYING", "FINISHED"]).toContain(a.finalPhase);
+  }, 60_000);
+});
 
 describe("simulator gates (uno, turn-based bots — ROADMAP 2a)", () => {
   test("determinism: same seed reproduces the replay hash; different seed diverges", () => {

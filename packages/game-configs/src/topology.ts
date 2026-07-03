@@ -9,6 +9,7 @@ export const Topology = {
     "zombie-invasion": 8082,
     "aoe-1": 8083,
     "starcraft-1": 8084,
+    "chicken-invaders": 8085,
     // docgen:registry (new games are inserted here by scripts/new-game.ts)
   } as Record<string, number>,
   /** Public (behind-nginx) WS path prefix for a game — named paths, never raw ports. */

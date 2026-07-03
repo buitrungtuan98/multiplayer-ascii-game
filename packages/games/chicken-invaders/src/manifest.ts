@@ -1,0 +1,119 @@
+import type { GameManifest } from "@ascii-game/shared-types";
+import type { ChickenInvadersBalance } from "@ascii-game/shared-types/games/chicken-invaders";
+
+// Balance sheet from docs/designs/chicken-invaders.md §4 — every constant the engine
+// reads lives here (F-33) and is rendered into docs/GAMES.md by docgen.
+export const manifest: GameManifest<ChickenInvadersBalance> = {
+  config: {
+    gameId: "chicken-invaders",
+    gameTitle: "Chicken Invaders ASCII",
+    gameType: "LOCKSTEP_REALTIME",
+    tickRateHz: 30,
+    maxPlayers: 4,
+    minPlayersToStart: 1,
+    maxRoomsAllowed: 500,
+    mapDimensions: { x: 80000, y: 50000 }, // 80×50 cells (design §1)
+    balance: {
+      shipSpeedFixed: 1500,
+      shipYFixed: 46000,
+      shipHitRadiusFixed: 2500,
+      fireCooldownTicks: [8, 7, 6, 5],
+      shotSpeedFixed: 2500,
+      shotDamage: 1000,
+      shotHitRadiusFixed: 3000,
+      chickenBaseHp: 2000,
+      chickenHpPerWave: 500,
+      formationCols: 8,
+      formationRows: 3,
+      slotSpacingXFixed: 8000,
+      slotSpacingYFixed: 5000,
+      swayAmplitudeFixed: 8000,
+      swayPeriodTicks: 240,
+      descentPerTickFixed: 20,
+      descentMaxFixed: 12000,
+      wheelRadiusFixed: 6000,
+      wheelPeriodTicks: 360,
+      divePeriodTicks: 150,
+      diveDepthFixed: 25000,
+      eggRatePermilleBase: 3,
+      eggRatePermillePerWave: 1,
+      eggRatePermilleCap: 15,
+      eggFallSpeedFixed: 800,
+      dropRatesPermille: { gift: 120, food: 300, missile: 40 },
+      dropFallSpeedFixed: 600,
+      dropPickupRadiusFixed: 3000,
+      missileDamage: 10000,
+      bossEveryNWaves: 5,
+      bossBaseHp: 60000,
+      bossHpPerBoss: 20000,
+      bossYFixed: 12000,
+      bossSpeedFixed: 600,
+      bossHitRadiusFixed: 6000,
+      bossEggRatePermille: 30,
+      livesStart: 3,
+      respawnTicks: 60,
+      waveGraceTicks: 90,
+      scoreTable: { chicken: 100, boss: 5000, food: 50 },
+    },
+    botSupport: {
+      maxBots: 3,
+      // Wingman tiers (docs/BOTS.md §2.4): dodge permille 300→990, aim jitter
+      // shrinks, cadence quickens. Tier ≥ 2 also spends missiles under pressure.
+      profiles: {
+        EASY: {
+          reactionDelayTicks: 15, actionsPerSecondFixed: 2000, mistakeRatePermille: 300,
+          aimJitterFixed: 4000, strategyTier: 0, lookaheadDepth: 0,
+          thinkDelayTicksMin: 0, thinkDelayTicksMax: 0,
+        },
+        MEDIUM: {
+          reactionDelayTicks: 8, actionsPerSecondFixed: 4000, mistakeRatePermille: 150,
+          aimJitterFixed: 2000, strategyTier: 1, lookaheadDepth: 0,
+          thinkDelayTicksMin: 0, thinkDelayTicksMax: 0,
+        },
+        HARD: {
+          reactionDelayTicks: 4, actionsPerSecondFixed: 6000, mistakeRatePermille: 50,
+          aimJitterFixed: 1000, strategyTier: 2, lookaheadDepth: 0,
+          thinkDelayTicksMin: 0, thinkDelayTicksMax: 0,
+        },
+        INSANE: {
+          reactionDelayTicks: 2, actionsPerSecondFixed: 8000, mistakeRatePermille: 0,
+          aimJitterFixed: 250, strategyTier: 3, lookaheadDepth: 0,
+          thinkDelayTicksMin: 0, thinkDelayTicksMax: 0,
+        },
+      },
+    },
+    seedPolicy: "RANDOM_PER_ROOM",
+    persistence: "EPHEMERAL",
+  },
+  docs: {
+    description:
+      "Chicken Invaders-style fixed shooter: formations of chickens sweep overhead in "
+      + "SWAY/WHEEL/DIVE patterns, eggs rain down, drops upgrade your gun, and a boss "
+      + "arrives every 5th wave. Endless co-op waves — shared defeat, score is the goal.",
+    controls: [
+      { input: "A/D or ←/→", action: "Move your ship" },
+      { input: "Space (or click)", action: "Fire" },
+      { input: "M", action: "Launch a missile (clears eggs, blasts the screen)" },
+    ],
+    status: "Implemented",
+  },
+  sprites: {
+    SHIP: { text: "/-A-\\", color: "#33FFFF" },
+    SHIP_RESPAWN: { text: "/-A-\\", color: "#555555" },
+    CHICKEN: {
+      text: "('>\n//\\",
+      color: "#FFFF33",
+      frames: ["('>\n//\\", "('>\n\\\\/"],
+    },
+    EGG: { text: "o", color: "#FFFFFF" },
+    SHOT: { text: "|", color: "#33FF33" },
+    MISSILE_DROP: { text: "!", color: "#FF9933" },
+    FOOD: { text: "&", color: "#FF9966" },
+    GIFT: { text: "?", color: "#FF33FF" },
+    BOSS: {
+      text: "@WWW@\nWWWWW\n@WWW@",
+      color: "#FF3333",
+      frames: ["@WWW@\nWWWWW\n@WWW@", "WWWWW\n@WWW@\nWWWWW"],
+    },
+  },
+};

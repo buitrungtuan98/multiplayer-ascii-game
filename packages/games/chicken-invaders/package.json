@@ -1,0 +1,30 @@
+{
+  "name": "@ascii-game/game-chicken-invaders",
+  "version": "1.0.0",
+  "description": "Chicken Invaders ASCII: manifest, engine, bot, and client module",
+  "exports": {
+    "./manifest": "./src/manifest.ts",
+    "./engine": "./src/engine.ts",
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "lint": "eslint src/",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@ascii-game/shared-types": "workspace:*",
+    "@ascii-game/core-math": "workspace:*",
+    "@ascii-game/game-engine-sdk": "workspace:*",
+    "@ascii-game/game-client-sdk": "workspace:*",
+    "@ascii-game/ascii-renderer": "workspace:*",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.4.0",
+    "@ascii-game/typescript-config": "workspace:*",
+    "eslint": "^8.57.0",
+    "@ascii-game/eslint-config": "workspace:*"
+  }
+}
