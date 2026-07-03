@@ -24,6 +24,13 @@ function getLobbyWsUrl(): string {
   return `${proto}//${window.location.host}/api-lobby`;
 }
 
+// Home lives on another port in dev but on the SAME origin behind the gateway —
+// the old hardcoded http://localhost:3000 broke navigation on any real domain.
+function homeHref(): string {
+  if (process.env.NODE_ENV === 'development') return 'http://localhost:3000';
+  return '/';
+}
+
 export default function Lobby({ params }: { params: { gameId: string } }) {
   // Random default must be set client-side only: computing it during SSR made the
   // server and client HTML disagree (React hydration error #418).
@@ -37,6 +44,7 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
   const supportedDifficulties = BOT_DIFFICULTIES.filter(d => botSupport?.profiles[d]);
   const [botCount, setBotCount] = useState(0);
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('EASY');
+  const [joinCode, setJoinCode] = useState('');
   const [blink, setBlink] = useState(true);
   const [publicRooms, setPublicRooms] = useState<RoomMetadata[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
@@ -141,7 +149,7 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
       <div className="max-w-6xl mx-auto animate-fade-in">
         <header className="mb-8 border-b-2 border-[#33FF33] pb-4 glow-box-bottom">
           <div>
-            <button onClick={() => window.location.href='http://localhost:3000'} className="text-[#00AA00] hover:text-[#33FF33] mb-2 cursor-pointer flex items-center glow-text-hover font-bold">
+            <button onClick={() => window.location.href=homeHref()} className="text-[#00AA00] hover:text-[#33FF33] mb-2 cursor-pointer flex items-center glow-text-hover font-bold">
               &lt;&lt; VỀ MENU CHÍNH [HOME]
             </button>
             <h2 className="text-3xl font-bold text-[#33FF33] glow-text uppercase">LOBBY SẢNH: {params.gameId}</h2>
@@ -166,7 +174,7 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
                     <div key={room.id} className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-3 border border-[#005500] hover:border-[#33FF33] hover:bg-[#002200] transition-colors group">
                       <div>
                         <div className="text-[#33FF33] font-bold text-lg group-hover:glow-text">NODE_ID: [{room.id}]</div>
-                        <div className="text-xs text-[#00AA00]">CHỦ PHÒNG: {room.hostName} | PORT: {room.workerPort}</div>
+                        <div className="text-xs text-[#00AA00]">CHỦ PHÒNG: {room.hostName} | {room.status === 'WAITING' ? 'ĐANG CHỜ' : 'ĐANG CHƠI'}</div>
                       </div>
                       <div className="flex items-center gap-4 mt-2 sm:mt-0 w-full sm:w-auto justify-between">
                         <div className="text-[#00AA00] text-sm">
@@ -266,6 +274,30 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
                   </button>
                 </div>
               </form>
+
+              {/* Private rooms are shared by code/link; this is the code path in. */}
+              <div className="mt-6 pt-4 border-t border-[#005500]">
+                <label className="block text-[#C0FFC0] text-sm mb-2">&gt; VÀO PHÒNG BẰNG MÃ:</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    data-testid="join-code"
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8))}
+                    placeholder="VD: 9DD64"
+                    className="flex-1 bg-[#020a02] border border-[#005500] focus:border-[#33FF33] text-[#33FF33] p-2 focus:outline-none font-mono tracking-widest"
+                  />
+                  <button
+                    type="button"
+                    data-testid="join-by-code"
+                    disabled={joinCode.length < 4}
+                    onClick={() => handleJoin(joinCode)}
+                    className="border border-[#33FF33] text-[#33FF33] px-4 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer hover:bg-[#002200]"
+                  >
+                    VÀO
+                  </button>
+                </div>
+              </div>
             </AsciiBox>
           </div>
         </main>
