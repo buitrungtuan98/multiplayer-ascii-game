@@ -16,7 +16,9 @@
     "@ascii-game/shared-types": "workspace:*",
     "@ascii-game/core-math": "workspace:*",
     "@ascii-game/game-engine-sdk": "workspace:*",
-    "zod": "^3.23.8"
+    "zod": "^3.23.8",
+    "@ascii-game/game-client-sdk": "workspace:*",
+    "@ascii-game/ascii-renderer": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "latest",

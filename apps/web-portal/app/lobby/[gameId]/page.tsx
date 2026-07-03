@@ -22,7 +22,12 @@ function getLobbyWsUrl(): string {
 }
 
 export default function Lobby({ params }: { params: { gameId: string } }) {
-  const [playerName, setPlayerName] = useState('Guest_' + (Date.now() % 9999));
+  // Random default must be set client-side only: computing it during SSR made the
+  // server and client HTML disagree (React hydration error #418).
+  const [playerName, setPlayerName] = useState('');
+  useEffect(() => {
+    setPlayerName(name => name || 'Guest_' + (Date.now() % 9999));
+  }, []);
   const [roomType, setRoomType] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC');
   const [blink, setBlink] = useState(true);
   const [publicRooms, setPublicRooms] = useState<RoomMetadata[]>([]);
@@ -89,6 +94,15 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
       }
 
       const data = await res.json();
+      if (data.token) {
+        // New stack: store the credentials for the game shell, never in URLs.
+        sessionStorage.setItem(`asciigame:${data.roomId}`, JSON.stringify({
+          token: data.token, playerId: data.playerId, wsUrl: data.wsUrl, gameId: data.gameId,
+        }));
+        window.location.href = `/play/${data.roomId}`;
+        return;
+      }
+      // Legacy stack (games not yet migrated)
       window.location.href = `/join/${data.roomId}?hostId=${encodeURIComponent(data.hostId)}&hostName=${encodeURIComponent(playerName)}&game=${params.gameId}&workerPort=${data.workerPort}`;
     } catch (err) {
       console.error(err);
@@ -96,7 +110,25 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
     }
   };
 
-  const handleJoin = (roomId: string) => {
+  const handleJoin = async (roomId: string) => {
+    try {
+      const res = await fetch(`${getLobbyApiUrl()}/api/join-room`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId, username: playerName.trim() || 'Guest' }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        sessionStorage.setItem(`asciigame:${roomId}`, JSON.stringify({
+          token: data.token, playerId: data.playerId, wsUrl: data.wsUrl, gameId: data.gameId,
+        }));
+        window.location.href = `/play/${roomId}`;
+        return;
+      }
+    } catch (err) {
+      console.error(err);
+    }
+    // Legacy stack fallback
     window.location.href = `/join/${roomId}?game=${params.gameId}`;
   };
 

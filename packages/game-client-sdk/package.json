@@ -1,0 +1,24 @@
+{
+  "name": "@ascii-game/game-client-sdk",
+  "version": "1.0.0",
+  "description": "Client SDK: interpolation buffer, camera, game socket (internal keepalive), data-driven sprite loading, ClientGameModule contract",
+  "main": "src/index.ts",
+  "scripts": {
+    "lint": "eslint src/",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@ascii-game/shared-types": "workspace:*",
+    "@ascii-game/core-math": "workspace:*",
+    "@ascii-game/ascii-renderer": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/react": "^18.2.0",
+    "typescript": "^5.4.0",
+    "@ascii-game/typescript-config": "workspace:*",
+    "eslint": "^8.57.0",
+    "@ascii-game/eslint-config": "workspace:*"
+  }
+}
