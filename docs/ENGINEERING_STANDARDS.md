@@ -11,12 +11,12 @@ These are the binding rules for all code and documentation in this repository. T
 ## 2. Languages, runtimes, and versions
 
 - **TypeScript everywhere**, `strict: true`, extending `packages/typescript-config/base.json`. No new JavaScript files.
-- **Runtimes:** Bun for game servers (`apps/game-lobby`, `apps/game-servers/*`); Node + Next.js for web apps. Do not mix Bun-only APIs (`Bun.serve`, `Bun.argv`) into `packages/*` — packages must be runtime-agnostic.
+- **Runtimes:** Bun for game servers (`apps/game-lobby`, `apps/game-server`); Node + Next.js for web apps. Do not mix Bun-only APIs (`Bun.serve`, `Bun.argv`) into `packages/*` — packages must be runtime-agnostic (this is why `server-runtime` sees a narrow socket interface and `Bun.serve` lives in the app).
 - Versions are pinned at the root (`packageManager`, `engines`) and must be respected by CI and Docker images.
 
 ## 3. Determinism policy (game logic)
 
-Applies to `packages/game-logic-*`, `packages/core-math`, and `packages/lockstep-engine`:
+Applies to `packages/core-math`, `packages/game-engine-sdk`, and every game's `./engine` entrypoint under `packages/games/*`:
 
 - Engines are **pure reducers**: `update(state, inputs, tick) → newState`. No I/O, no sockets, no Canvas, no React, no reading clocks or environment.
 - **No floats in simulation state or math.** All positions/quantities are fixed-point integers via `core-math` `FixedPoint`. Native `Math.random`, `Math.sin/cos/tan/atan2`, and `Date.now()` are banned in these packages (enforced by `packages/eslint-config`).
@@ -28,7 +28,7 @@ Applies to `packages/game-logic-*`, `packages/core-math`, and `packages/lockstep
 ## 4. Monorepo architecture rules
 
 - **Dependency direction:** `apps/*` may depend on `packages/*`; `packages/*` may depend on other packages; **apps must never import from other apps.**
-- `packages/game-logic-*` may depend only on `core-math` and `shared-types`.
+- Game engine code (`packages/games/*` `./engine`) may depend only on `core-math`, `shared-types`, and `game-engine-sdk` (§13.1–13.2).
 - `packages/shared-types` is the **single source of truth for every type that crosses the network or a package boundary** (WS payloads, room metadata, engine interfaces). It must have zero runtime dependencies. Duplicate interface declarations in apps are a review-blocking violation.
 - Workspace references use `workspace:*` and the `@ascii-game/` scope — never bare package names (`"shared-types"`) or relative paths across workspace boundaries.
 - Shared third-party dependencies should be version-aligned across the workspace (one major per library; use pnpm `catalog:` when available).
@@ -49,7 +49,7 @@ Applies to `packages/game-logic-*`, `packages/core-math`, and `packages/lockstep
 
 ## 7. Testing requirements
 
-- **Unit tests are mandatory** for any change to `packages/core-math` or `packages/game-logic-*`. These are pure functions; "hard to test" is not available as an excuse here.
+- **Unit tests are mandatory** for any change to `packages/core-math`, `packages/game-engine-sdk`, or a game engine under `packages/games/*`. These are pure functions; "hard to test" is not available as an excuse here.
 - **Golden-master determinism tests** are the regression gate for every engine: a fixed seed and scripted input sequence must reproduce a known state hash. Changing game balance intentionally means updating the golden master in the same PR, with the change called out.
 - **Integration tests** cover the WS lifecycle per worker: connect → join → input → state broadcast → disconnect.
 - **One E2E smoke path per app**, using `data-testid` selectors (never display copy — the UI is Vietnamese and copy changes must not break tests).
@@ -142,19 +142,19 @@ Keep them short. A README that restates code rots; one that orients and links su
 - Deploys: images built and tagged (git SHA) in CI; target pulls tags; `docker compose up -d --wait` gated on `healthcheck`s; rollback = redeploy the previous tag. No `git reset --hard` + rebuild on production hosts.
 - Actions pinned by SHA (§8). Deploy secrets documented (names only) in CONTRIBUTING.md.
 
-## 12. Workflow: adding a new game — see also the proposed §13 amendments
+## 12. Workflow: adding a new game
 
-*(Retained from the original architecture's 5-step workflow — it was correct.)*
+*(Replaced by §13.5 when Phase 1 landed; the old 5-step `game-logic-*`/`apps/game-servers/` workflow targeted the deleted legacy stack.)*
 
-1. **Types first** — declare all network payloads and state types in `packages/shared-types`.
-2. **Pure logic** — implement `IGameEngine<TState, TInput>` in a new `packages/game-logic-<game>`, using only `core-math`. Ship unit + golden-master tests in the same PR (§7).
-3. **Register config** — add the game to `GlobalGameRegistry` in `packages/game-configs`. No balance constants hardcoded in engines (the zombie 500-vs-5000 cap divergence is the cautionary tale — see review F-20).
-4. **Server** — add or extend a worker under `apps/game-servers/`, delegating lifecycle to `core-socket`.
-5. **Client + docs** — renderer/interpolation in `apps/web-portal`; update the game's README, the root README service table if topology changed, and ROADMAP status — same PR (§10.1).
+1. **Scaffold** — `bun scripts/new-game.ts <id> --title "…" --type REALTIME|TURN_BASED --tick <hz>`: creates `packages/games/<id>` (manifest/engine/client/test/README) and wires every `// docgen:registry` anchor (config registry, server registry, client registry).
+2. **Types first** — fill in the game's state/input types (`shared-types/src/games/<id>.ts`) and zod input schema (`…/schemas/<id>.ts`); all balance goes in the manifest, never hardcoded in the engine (the zombie 500-vs-5000 cap divergence is the cautionary tale — F-20).
+3. **Engine** — implement `initState / onPlayerJoin / onPlayerLeave / reduce / isGameOver` on `BaseGameEngine`; optionally `bot.ts` per [BOTS.md](./BOTS.md). Ship behavior tests + pinned goldens in the same PR (§7).
+4. **Client** — implement the `ClientGameModule` (`renderFrame`, camera, input mapping); sprites are data in the manifest.
+5. **Docs** — run `bun scripts/docgen.ts` (catalog/service tables, GAMES.md, CODEMAP.md, nginx.conf regenerate from the manifest you already wrote); update ROADMAP status — same PR (§10.1).
 
-## 13. Proposed amendments — **Planned**, effective when ROADMAP Phase 1 merges
+## 13. Amendments — **In force** (ROADMAP Phase 1 merged)
 
-*Per §1, these arrive by PR and take effect on merge of the corresponding foundation work ([FOUNDATION.md](./FOUNDATION.md)). They are recorded here now so reviewers of Phase-1 PRs know the target rules. Until then, §2–§12 above remain the binding text.*
+*Adopted with the Phase-1 foundation work ([FOUNDATION.md](./FOUNDATION.md)). Recorded as amendments (per §1) rather than folded into §2–§12 so the review trail stays legible; where an amendment contradicts older text above, the amendment wins.*
 
 1. **§4 amendment (dependencies):** `zod` becomes `packages/shared-types`' single permitted runtime dependency (isomorphic; schemas colocated with the types they validate — FOUNDATION Decision D3). Game engine packages may additionally depend on `@ascii-game/game-engine-sdk`.
 2. **§4 amendment (game packages):** per-game code consolidates to `packages/games/<gameId>` with the three-entrypoint `exports` map (`./manifest` data-only · `./engine` no DOM/React/Bun · `./client` may use DOM/React). Import discipline is lint-enforced (FOUNDATION §3.3).

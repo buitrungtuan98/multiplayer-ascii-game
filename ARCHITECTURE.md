@@ -1,169 +1,128 @@
 # System Architecture — ASCII Multiplayer Game Universe
 
-> **This document describes the system as built, at the current commit.** Every subsystem carries a status label (`Implemented / Partial / Planned / Broken` — vocabulary in [ENGINEERING_STANDARDS.md §10.2](./docs/ENGINEERING_STANDARDS.md)). Future designs live exclusively in [ROADMAP.md](./docs/ROADMAP.md); defect evidence lives in [ARCHITECTURE_REVIEW.md](./docs/ARCHITECTURE_REVIEW.md).
->
-> The previous version of this document (Vietnamese, aspirational, 894 lines) is preserved in git history prior to this commit. Its binding rules were formalized into [ENGINEERING_STANDARDS.md](./docs/ENGINEERING_STANDARDS.md); its unbuilt designs were relocated to the roadmap. No knowledge was deleted.
+> **This document describes the system as built, at the current commit.** Every subsystem carries a status label (`Implemented / Partial / Planned / Broken` — vocabulary in [ENGINEERING_STANDARDS.md §10.2](./docs/ENGINEERING_STANDARDS.md)). Future designs live in [ROADMAP.md](./docs/ROADMAP.md); defect evidence lives in [ARCHITECTURE_REVIEW.md](./docs/ARCHITECTURE_REVIEW.md); the foundation design this system now implements is [FOUNDATION.md](./docs/FOUNDATION.md).
 
 ## 1. What this system is
 
-A zero-cost, multi-game, browser-based multiplayer platform. All games render as ASCII art on HTML5 Canvas; all game logic runs as deterministic, fixed-point, pure-function engines behind a shared `IGameEngine` interface; all infrastructure fits one free-tier VPS behind Cloudflare Tunnel.
+A zero-cost, multi-game, browser-based multiplayer platform. All games render as ASCII art on HTML5 Canvas; all game logic runs as deterministic, fixed-point engines behind one **generic Bun worker**; games plug in as **one package + registry lines**; all infrastructure fits one free-tier VPS behind Cloudflare Tunnel.
 
 **Design principles** (binding rules in [ENGINEERING_STANDARDS.md](./docs/ENGINEERING_STANDARDS.md)):
 
-- **Determinism:** no floats, no `Math.random`, no wall clocks in game logic — fixed-point math and a seeded PRNG only (§3).
-- **Canvas-only rendering:** no DOM elements for game objects; sprite-cached 2D canvas with background/foreground layering.
-- **Single source of truth:** every network-crossing type lives in `packages/shared-types`; every balance constant lives in `packages/game-configs` (§4, §10.3).
-- **Stateless edge:** no inbound ports on the VPS; traffic arrives only via outbound Cloudflare Tunnel connections; Redis is the only shared state and runs in-memory.
+- **Determinism:** no floats, no `Math.random`, no wall clocks in game logic; RNG position lives *inside* serialized state (`rngState`) and is enforced by golden-master tests with fresh-instance snapshot round-trips.
+- **One declaration per game:** the `GameManifest` (config/balance/docs/sprites) is executed by the runtime, validated by the lobby, rendered by the client, and **generated into documentation** by `scripts/docgen.ts` — a CI stage fails on drift.
+- **Identity is never client-supplied:** the lobby issues HMAC-signed guest tokens; workers verify them before the WebSocket upgrade; every input is re-stamped with the token identity.
+- **Stateless edge:** no inbound ports on the VPS; Redis is the only shared state and runs in-memory.
 
 ## 2. Runtime topology — *Partial*
 
-Service names below match `docker-compose.yml`. Ports and per-service details: see the [canonical service table in README.md](./README.md#services-and-ports).
+Service names match `docker-compose.yml`; ports and per-service details: [canonical service table in README.md](./README.md#services-and-ports) (generated).
 
 ```
 [ Browser ]
-     │  HTTPS / WSS (Cloudflare edge, port 443)
+     │ HTTPS/WSS (Cloudflare edge)
      ▼
-[ Cloudflare Anycast Edge ]  ── DDoS filtering; VPS IP hidden
-     │  outbound-only tunnel connections
+[ Cloudflare Anycast Edge ] ── outbound-only tunnel connections
      ▼
-[ VPS: Docker bridge network "game-internal-net" — no published ports ]
-     │
-     ├─ cf-tunnel-1, cf-tunnel-2          (cloudflared daemons)
-     │        ▼
-     └─ nginx-gateway ── /            ──► home-app          (Next.js)
-                     ├── /api-lobby/  ──► game-lobby        (Bun: room API + lobby WS)
-                     └── /ws-connect/ ──► game workers      (Bun, one per game):
-                                            game-worker-1   (Uno)
-                                            game-worker-2   (Zombie Invasion)
-                                            game-worker-3   (Age of Empires)
-                                            game-worker-4   (StarCraft)
-                              redis-state-engine (in-memory only; --save "" --appendonly no)
+[ VPS: Docker bridge "game-internal-net" — no published ports ]
+     ├─ cf-tunnel-1/2 (cloudflared)
+     └─ nginx-gateway ── /            ──► home-app  (Next.js)
+                     ├── /api-lobby/  ──► game-lobby (Bun: rooms API + tokens + lobby WS)
+                     └── /ws/<gameId>/──► game-worker-1..4 — ONE generic app (apps/game-server),
+                                          each selecting its game via GAME_ID env
+                              redis-state-engine (in-memory; --save "" --appendonly no)
 ```
 
-**Status: Partial.** The compose topology and tunnel design are implemented, and since Phase 0 the four worker services build from the root `Dockerfile` (one Bun image; each service runs its game via `command` — F-28 fixed). Still **Broken** in production: the gateway WS path proxies to `127.0.0.1:$port` instead of the worker containers while the client hardcodes `ws://localhost:<port>` ([F-19](./docs/ARCHITECTURE_REVIEW.md)) — gameplay works in local dev only. Fix: ROADMAP 1.5. The `home-app` Next.js image still has no build definition (ROADMAP 1.8).
-
-**CPU pinning** (compose `cpuset`): Redis on core 0; nginx, home-app, and game-lobby on core 1; workers 1–4 on cores 2,3,2,3 — note workers 3/4 double-share cores with 1/2, a deviation from the original one-core-per-worker design (F-26).
+**Status: Partial.** All four workers run the same image and the same code (`apps/game-server`), differing only by `GAME_ID`/`WORKER_PORT` env (F-28 fixed). `infra/nginx/nginx.conf` is **generated** from the canonical `Topology` (`packages/game-configs/src/topology.ts`), proxying named paths (`/ws/<gameId>/`) to the right worker containers, and clients only ever consume the `wsUrl` the lobby returns — the F-19 defect class (client-built localhost URLs, nginx self-dial) is structurally gone, but the gateway path has **not yet been verified through a real tunnel/staging deployment**. The `home-app` Next.js image still lacks a build definition (ROADMAP 1.8).
 
 ## 3. Monorepo layout — *Implemented*
 
-pnpm workspaces + Turborepo. Dependency direction: `apps → packages`, never app → app.
+pnpm workspaces + Turborepo. Dependency direction: `apps → packages`, never app → app. The full generated map with per-package purposes is [docs/CODEMAP.md](./docs/CODEMAP.md).
 
 ```
 apps/
-  home-page/                 Next.js landing site        routes: /  /about
-  web-portal/                Next.js game client         routes: /  /lobby/[gameId]  /join/[roomCode]
-  game-lobby/                Bun room API + lobby WS gateway
-  game-servers/
-    core-socket/             shared WS lifecycle + Redis state helpers (library)
-    game-uno/                Uno worker           (turn-based, updates per message)
-    game-zombie/             Zombie worker        (30 Hz tick loop)
-    game-rts-aoe/            AoE worker           (15 Hz tick loop)
-    game-rts-sc/             StarCraft worker     (15 Hz tick loop)
+  home-page/            Next.js landing site (catalog rendered from the registry)
+  web-portal/           Next.js game client: /lobby/[gameId] + the generic /play/[roomCode] shell
+  game-lobby/           Bun rooms API: create/join/lookup, guest tokens, lobby WS
+  game-server/          THE generic worker: GAME_ID env → registry → runtime
 
 packages/
-  shared-types/              SSOT: network payloads, RoomMetadata, IGameEngine
-  game-configs/              SSOT: GlobalGameRegistry (tick rates, caps, balance)
-  core-math/                 FixedPoint, seeded PRNG, Vector2(+Pool), FlowField,
-                             LerpMath, IsometricMath, FNV1a hash
-  lockstep-engine/           Checksum + JitterBuffer   — Implemented, consumed by nothing yet
-  game-logic-uno/            \
-  game-logic-zombie/          \  pure IGameEngine implementations
-  game-logic-aoe/             /  (no I/O, no React, no sockets)
-  game-logic-starcraft/     /
-  ascii-renderer/            Canvas 2D renderer + per-game sprite caches
-  ui-ascii/                  shared React ASCII UI components (AsciiBox, AsciiButton, CrtOverlay)
-  eslint-config/             shared lint rules incl. the no-float/no-Math.random policy
-  typescript-config/         shared strict tsconfig base
+  shared-types/         SSOT for cross-boundary types; per-game types at ./games/<id>,
+                        zod schemas at ./schemas/<id> (subpath exports)
+  game-configs/         SSOT registry: ManifestRegistry (aggregated manifests) + Topology (ports/paths)
+  game-engine-sdk/      BaseGameEngine, Entity, MovementSystem, canonical serializer, golden harness
+  server-runtime/       Room FSM, tick driver, seats/bots, token auth, validated pipeline, stores, telemetry
+  game-client-sdk/      InterpolationBuffer, Camera, GameSocket, sprite loader, ClientGameModule contract
+  games/<gameId>/       ONE FOLDER PER GAME: manifest / engine (+bot) / client + tests + README
+  game-simulator/       Headless bot-vs-bot harness (determinism/liveness gates; dev-only)
+  core-math/            FixedPoint, seeded PRNG (state import/export), FlowField, FNV-1a
+  ascii-renderer/       Dual-layer canvas renderer + sprite cache primitive
+  ui-ascii/             Shared React ASCII UI components
+  eslint-config/ typescript-config/
 
-infra/
-  nginx/nginx.conf           gateway routing
-  scripts/load-test.ts       Broken — imports a module that doesn't exist (F-05)
+scripts/
+  docgen.ts             Generates README tables, docs/GAMES.md, docs/CODEMAP.md, nginx.conf; --check gates CI
+  new-game.ts           Scaffolds a complete game package + wires every registry anchor
 ```
 
-There is no `/game/[gameId]` route in any app (the old architecture documented one; it was never built — now ROADMAP P2.4).
+**Adding a game** = `bun scripts/new-game.ts <id> --title … --tick …`, then fill in the types, `reduce()`, and `renderFrame()`, pin goldens, run docgen (STANDARDS §13.5).
 
-## 4. Room lifecycle and matchmaking — *Partial*
+## 4. Room lifecycle — *Implemented*
 
-1. **Create** — `POST /api-lobby/api/create-room` (`apps/game-lobby/src/index.ts`): validates `gameId` against `GlobalGameRegistry`, generates a 5-char room code, writes a `RoomMetadata` hash to Redis (`room:<code>:metadata`), publishes `lobby_updates`, and returns `{roomId, workerPort, hostId}`.
-2. **Browse** — `GET /api-lobby/api/rooms?gameId=…` lists PUBLIC+WAITING rooms; the `/ws-lobby` WebSocket pushes `INITIAL_ROOMS` on connect and `ROOMS_UPDATED` on pub/sub events (clients then re-fetch).
-3. **Join/Play** — the client opens a WebSocket directly to the assigned worker's `/ws-connect?room=<code>&player=<id>`.
+1. **Create** — `POST /api-lobby/api/create-room {gameId, hostName, visibility, bots?}`: validates against `ManifestRegistry` (including requested bot difficulties against the game's `botSupport.profiles`), generates a per-room **seed**, writes metadata + adds the room to the `rooms:index:<gameId>` set, and returns `{roomId, gameId, wsUrl, token, playerId}` — an HMAC guest token, never raw ports.
+2. **Join** — `POST /api/join-room {roomId, username}` returns the same credential shape for guests; `GET /api/rooms/:code` gives the shell a public room view (no seed, no host id).
+3. **Connect** — the worker verifies the token **before** the WS upgrade (signature, expiry, room match); identity comes only from the token.
+4. **Lobby phase** — joins are applied immediately (`SYS_JOIN`); the roster (human + bot seats) broadcasts; the game starts **only on the host's explicit `START` frame**, and only when `minPlayersToStart` is met (the F-27 deadlock class is structurally impossible — phase transitions are runtime-driven).
+5. **Play** — realtime games tick on the manifest's `tickRateHz` (bot seats are polled first, through the same validation); turn-based games apply each input immediately and snapshot to Redis (`persistence: REDIS_SNAPSHOT`), reloading on worker restart. A turn timer (`turnTimerMs`) injects `SYS_TURN_TIMEOUT`.
+6. **Leave** — disconnect starts a 30 s reconnect grace; expiry injects `SYS_LEAVE` (the engine removes the player's entities/cards), metadata mirrors live counts, and a room with no humans left is garbage-collected: state + metadata keys deleted, index entry removed.
 
-**Honest limitations (all scheduled — see ROADMAP):**
+## 5. Wire protocol — *Implemented*
 
-- All workers now apply JOIN synchronously in the WS `open` handler (the F-27 start deadlock is fixed interim); games auto-start at their engine thresholds — there is still **no explicit start message or lobby phase**; the room FSM with a host `START` is [FOUNDATION.md §4.1](./docs/FOUNDATION.md) (ROADMAP 1.2).
-- Worker assignment is a **hardcoded `gameId → port` map** in the lobby, so every room of a game runs on one single-threaded process (F-15; dynamic Redis-registry routing is ROADMAP 2f).
-- Disconnect handling (since Phase 0): the leaver is removed from game state, `players` in room metadata mirrors the live socket count, and a room's Redis keys are deleted when its last socket closes (F-34 fixed). Mid-game Uno leaves keep their seat (deferred to the Phase-1 runtime).
-- Room listing runs `redis.keys()` — a full keyspace scan per request (F-17).
-- `playerId` is a client-supplied query parameter; **there is no authentication** (F-11; signed guest tokens are ROADMAP P1.1).
-- The lobby-page WebSocket URL default is a broken string literal, so the room browser requires `NEXT_PUBLIC_LOBBY_WS_URL` to be set (F-04) — **Broken** by default.
+JSON text frames, defined in `packages/shared-types/src/protocol.ts` and zod-validated server-side (envelope + per-game input schema; every rejection is logged and counted).
 
-## 5. Game synchronization protocol — *Partial*
+| Direction | Frames |
+|---|---|
+| client → server | `{t:'INPUT', d}` · `{t:'START'}` · `{t:'PONG'}` |
+| server → client | `{t:'STATE', tick, state}` · `{t:'ROSTER', seats, hostId, phase}` · `{t:'PHASE', phase}` · `{t:'ERROR', code, message}` · `{t:'PING'}` |
 
-The wire format today is **JSON text frames** (the "12-byte binary protocol" in older docs was never implemented — ROADMAP P2.2c). Message and payload types are defined in `packages/shared-types`.
-
-### Server → client
-| Type | Sender | Meaning |
-|---|---|---|
-| `STATE_UPDATE` | Uno worker | Full state after each accepted input (turn-based; no tick loop) |
-| `STATE_SYNC` | Zombie/AoE/SC workers | Full state broadcast every tick (30 Hz zombie, 15 Hz RTS) |
-| `INITIAL_ROOMS` / `ROOMS_UPDATED` | game-lobby | Lobby room-browser feed |
-| `PING` | core-socket | Keepalive (Cloudflare idle timeout is ~100 s) |
-| `DESYNC_DETECTED` | defined in shared-types | **Planned** — no server emits it; the client handler is a TODO (F-08) |
-
-### Client → server
-Per-game input objects (`UnoInput`, `ZombieInput`, `AoeInput`, `ScInput`). Real-time workers overwrite `input.playerId` with the socket's identity (ownership enforcement) and run `engine.validateInput` before queueing. There is **no schema validation** of message shape (F-13; ROADMAP P1.2), and the client's PONG reply is currently broken (F-03).
-
-### Execution models — an unresolved fork
-
-The engines are deterministic input-reducers, built for **lockstep**; the runtime, however, is **server-authoritative full-state broadcast** — the server runs the engine and ships the whole state JSON every tick (F-16). The lockstep support machinery (`lockstep-engine`'s JitterBuffer/Checksum, `consensus.ts` in three workers, the checksum/desync payload types) exists but is consumed by nothing. Deciding between the two models is the single most important open architectural decision: **ROADMAP P2.3**.
-
-### Interpolation — *Implemented*
-
-The client runs a dual loop: network state updates land in prev/target refs; a 60 Hz `requestAnimationFrame` loop renders positions with fixed-point lerp (`core-math` `LerpMath`) between the last two ticks. Implemented ad-hoc per game in `apps/web-portal/app/join/[roomCode]/page.tsx` rather than via `lockstep-engine`.
+Rate limiting is a per-connection token bucket (burst 10, 5/s refill). The execution model is server-authoritative full-state broadcast; delta/interest management and the lockstep decision remain ROADMAP 2g/2h (metric-gated).
 
 ## 6. Game engines — *Implemented*
 
-All four implement `IGameEngine<TState, TInput>` (`packages/shared-types`) as pure reducers. Tick rates, player caps, map dimensions, and balance constants are declared in `packages/game-configs/src/index.ts` — **that file is the canonical source for those values; they are not restated here.**
+Every game extends `BaseGameEngine<TState, TInput, TBalance>` (`packages/game-engine-sdk`): the base owns seats, phase transitions, PRNG rehydration from `state.rngState`, default canonical serialization, and the validation guard; a game implements `initState / onPlayerJoin / onPlayerLeave / reduce / isGameOver` (+optional `onGameStart`, `onTurnTimeout`, `validateGameInput`). Balance arrives **only** via `RoomInitConfig.balance` from the manifest (the F-33 disconnect is structurally gone). Movement shares `MovementSystem`. Per-game specifics: [docs/GAMES.md](./docs/GAMES.md) (generated).
 
-| Game | Package | Model | Notes |
-|---|---|---|---|
-| Uno | `game-logic-uno` | Turn-based FSM | Deterministic Fisher–Yates shuffle from seeded PRNG |
-| Zombie Invasion | `game-logic-zombie` | Real-time co-op | `FlowField` pathfinding (O(1) per zombie per tick); engine spawn cap currently disagrees with game-configs (F-20) |
-| Age of Empires | `game-logic-aoe` | RTS | Isometric projection via `core-math` `IsometricMath` |
-| StarCraft | `game-logic-starcraft` | RTS | 8-direction fixed-point movement |
+**Regression gate:** every game pins golden-master hashes; the harness always double-runs on fresh instances and restarts onto a fresh engine from a snapshot mid-script — hidden instance state or unserialized RNG fails the suite. The legacy engines were deleted only after tick-for-tick parity suites proved each port (see git history).
 
-**Determinism caveats** (F-20 + second-pass F-31/F-32/F-33; tightening scheduled ROADMAP 0.10/1.1): `FixedPoint.mul/div` route through native float multiplication before flooring; `IsometricMath` uses floats internally; per-room seeds are hardcoded constants in the workers (four of them) rather than issued per room; three of four engines mutate state in place despite the pure-reducer contract; engine singletons hold per-room state shared across all rooms; PRNG position is never serialized; no engine can read `game-configs` balance values (the registry is structurally unreachable); two hash implementations coexist (`core-math` FNV-1a is canonical per standards §3, `lockstep-engine`'s `Checksum` is a divergent approximation slated for retirement).
+## 7. Bots and single-player — *Partial*
 
-## 7. Data layer — *Implemented, ephemeral by design*
+Single-player is an ordinary room with bot seats ([docs/BOTS.md](./docs/BOTS.md)): `create-room` accepts `bots: [{difficulty}]`; bot seats join the roster at creation, count toward `minPlayersToStart`, and are polled per tick through the **same** validated input pipeline (PRNG per seat derived from the room seed — goldens hold with bots on or off). Implemented today: the framework end-to-end plus zombie's EASY "wanderer"; smarter per-game bots ship with each game's Phase-2 completion. `packages/game-simulator` provides headless determinism/liveness gates.
 
-- **Redis is the only store**, running with persistence fully disabled (`--save "" --appendonly no`). Any Redis restart is total loss of rooms and state. This is a deliberate zero-cost/zero-disk trade-off — but note the current contradiction: real-time workers **write** state snapshots to Redis periodically yet never read them back on restart, so the snapshots protect nothing (F-09; decision scheduled as ROADMAP P0.5).
-- Keys: `room:<code>:metadata` (hash, lobby-owned) and `room:<id>:state` (JSON string, worker-owned via `core-socket`); pub/sub channel `lobby_updates`.
-- Authoritative live state is **in each worker's process memory** (`activeRooms` map). A worker crash loses its rooms.
+## 8. Data layer — *Implemented, policy per game*
 
-## 8. Rendering — *Implemented*
+Redis is the only store (in-memory, no persistence). Authoritative live state is in each worker's room map. Per-game `persistence` policy: `TURN_BASED` games snapshot after every update and reload on restart; realtime games are `EPHEMERAL` by design (documented limitation). Keys: `room:<id>:metadata` (hash), `room:<id>:state` (canonical JSON), `rooms:index:<gameId>` (set), pub/sub `lobby_updates`. Keys are deleted on room GC — the keyspace no longer grows unboundedly (F-34 fixed).
 
-`packages/ascii-renderer`: a main canvas plus an offscreen background canvas. Static terrain is drawn once to the background; `clearForeground()` restores the frame by blitting the cached background in one `drawImage` call; entities are drawn from a sprite cache of pre-rendered character glyphs (`AsciiSpriteCache.preRender` → `drawSprite`). Per-game sprite sets live in subfolders (`uno/`, `zombie/`, `aoe/`, `sc/`). Fonts are monospace (JetBrains Mono). Known client-side defect: two render paths call a nonexistent `renderer.clear()` (F-02).
+## 9. Rendering — *Implemented*
 
-## 9. Observability — *Partial*
+`packages/ascii-renderer` provides the dual-layer canvas primitive (offscreen background + sprite-cached foreground). Sprites are **data-driven** from each game's manifest (`loadSprites`), including animation frames. The generic `GameShell` (`apps/web-portal/components/GameShell.tsx`) owns the socket, tick interpolation (`InterpolationBuffer`, driven by the manifest's `tickRateHz`), a mount-once rAF loop, and input routing; each game contributes only a `ClientGameModule` (camera, background, `renderFrame`, pointer/key mapping).
 
-Each worker exposes `/metrics` (Prometheus text format) via `src/telemetry.ts` (F-01 fixed — the exporter is imported and the endpoint responds). The metric set is basic (connected players; rooms/tick-latency gauges not yet wired) and `telemetry.ts` is still four duplicated copies — consolidation into the shared runtime is ROADMAP 1.2. Logging follows a single-line JSON-to-stdout convention, hand-assembled per service today.
+## 10. Observability — *Partial*
 
-## 10. CI/CD — *Partial*
+One shared telemetry module (`server-runtime/src/telemetry.ts`) serves `/metrics` (Prometheus text: rooms, players, tick latency, rejected inputs, heap) and `/healthz` on every worker; the lobby serves `/healthz`. Logging is single-line JSON via the shared `createLogger`. Missing: alerting/dashboards (free-tier uptime checks — ROADMAP 1.8-follow-ups).
 
-- `.github/workflows/ci-cd.yml`: `install → typecheck → lint → test → build`, every stage real (F-21/F-22 fixed): 16 workspaces typecheck, real `next lint` in both apps, unit + golden-master suites in core-math and all four engines. Playwright E2E is quarantined until rewritten (F-23; ROADMAP 1.8).
-- `.github/workflows/deploy.yml`: still **Broken by design** — on push to main, SSH to the VPS, `git reset --hard`, `docker compose down && up -d --build`; unpinned action, guaranteed downtime, no health check or rollback (F-24). Hardening is ROADMAP 1.8.
-- Local dev entry points: `pnpm dev` (turbo), `start_app.sh` (launches SC worker + lobby + portal with logs/pids), `docker compose up` for the full stack. See [CONTRIBUTING.md](./CONTRIBUTING.md).
+## 11. CI/CD — *Partial*
 
-## 11. Security posture — *Broken for production use*
+- CI (`.github/workflows/ci-cd.yml`): `install → typecheck → lint → test → build → docgen --check` — every stage real. Tests span core-math, both SDKs, the runtime (fake-socket unit + real-WS integration), all four game packages (behavior + goldens), and the simulator gates. The honest Playwright smoke (`apps/web-portal/e2e`, data-testid selectors) runs locally with `E2E_STACK=1` against the dev stack; CI wiring is a 1.8 follow-up.
+- Deploys (`.github/workflows/deploy.yml`): still **Broken by design** — unpinned action, `git reset --hard` + rebuild on the VPS, no health gate or rollback (F-24). Hardening (SHA pinning, registry images, `--wait` health gates) is the remaining ROADMAP 1.8 work.
 
-Summarized; evidence in the [review §3.3](./docs/ARCHITECTURE_REVIEW.md): no authentication (F-11), wildcard CORS (F-12), no message schema validation (F-13), rate limiting on one worker of four with a defective window (F-14). The edge/tunnel layer is the strong part of the posture; the application layer currently has none. Remediation is the core of ROADMAP P1.
+## 12. Security posture — *Implemented at the application layer*
 
-## 12. Reading order for new contributors
+HMAC guest tokens verified pre-upgrade (F-11); zod validation of every inbound frame (F-13); per-connection rate limiting on all workers (F-14); CORS allowlist from env (F-12); identity stamping from the token on every input; `GUEST_TOKEN_SECRET` required in production. Remaining: staging verification through the tunnel, deploy hardening (F-24).
 
-1. [README.md](./README.md) — quickstart + canonical service table
-2. This document — how the system fits together *today*
-3. [FOUNDATION.md](./docs/FOUNDATION.md) — where it is going (the framework everything is migrating onto)
-4. [ENGINEERING_STANDARDS.md](./docs/ENGINEERING_STANDARDS.md) — the rules (esp. §3 determinism, §10 docs)
-5. [ROADMAP.md](./docs/ROADMAP.md) — what's being built next and why
-6. `packages/shared-types` + `packages/game-configs` — the two SSOT source files
-7. The README of whichever package you're touching
+## 13. Reading order for new contributors
+
+1. [README.md](./README.md) — quickstart + generated catalog/service tables
+2. This document — how the system fits together
+3. [docs/CODEMAP.md](./docs/CODEMAP.md) — where everything lives (generated)
+4. [docs/GAMES.md](./docs/GAMES.md) — per-game spec sheets (generated)
+5. [ENGINEERING_STANDARDS.md](./docs/ENGINEERING_STANDARDS.md) — the rules (esp. §3, §10, §13)
+6. `packages/games/zombie-invasion` — the exemplar game package
+7. [ROADMAP.md](./docs/ROADMAP.md) — what's next and why

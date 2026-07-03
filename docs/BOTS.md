@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | **Planned** ([ENGINEERING_STANDARDS.md §10.2](./ENGINEERING_STANDARDS.md)) — designs against the foundation in [FOUNDATION.md](./FOUNDATION.md) (seats, `ServerGameModule.createBot`, per-room pure engines, PRNG-in-state) |
-| **Date** | 2026-07-02 |
+| **Status** | **Framework Implemented; per-game bots Partial** (2026-07-03, ROADMAP 1.10). Live end-to-end: bot seats via `create-room {bots}`, difficulty profiles in manifests, per-seat deterministic PRNG, the same validated pipeline as humans, and `packages/game-simulator` determinism/liveness gates. Delta: contracts live in `shared-types/src/engine.ts` (`IBotController`) and `manifest.ts` (`BotDifficultyProfile`), not a separate `bots.ts`. Shipped bots: zombie EASY "wanderer" only — the smarter per-game bots of §2 ship with each title's Phase-2 completion ([ROADMAP.md](./ROADMAP.md) 2a–2d). |
+| **Date** | 2026-07-02 (framework implemented 2026-07-03) |
 | **Delivers** | Single-player mode (1 human + bots in an ordinary room), multiplayer bot backfill (seam), difficulty levels EASY→INSANE, and a headless simulator that doubles as a CI gate |
 
 **Core idea:** a bot is just another **seat** whose inputs come from a deterministic function instead of a socket. Bots read the same state the engine produces and emit inputs through the same validation pipeline as humans — no separate game mode, no privileged path, no second code path to maintain. Single-player *is* multiplayer with N−1 bot seats.
