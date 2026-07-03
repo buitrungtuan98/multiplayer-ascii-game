@@ -4,6 +4,7 @@
 // new games at the anchor.
 
 import type { GameManifest } from "@ascii-game/shared-types";
+import { manifest as chickenInvadersServerManifest } from "@ascii-game/game-chicken-invaders/manifest";
 import { manifest as zombieInvasion } from "@ascii-game/game-zombie-invasion/manifest";
 import { manifest as uno } from "@ascii-game/game-uno/manifest";
 import { manifest as aoe1 } from "@ascii-game/game-aoe-1/manifest";
@@ -15,5 +16,6 @@ export const ManifestRegistry: Record<string, GameManifest<any>> = {
   "uno": uno,
   "aoe-1": aoe1,
   "starcraft-1": starcraft1,
+  "chicken-invaders": chickenInvadersServerManifest,
   // docgen:registry (new games are inserted here by scripts/new-game.ts)
 };

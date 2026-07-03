@@ -71,16 +71,32 @@ export function simulate<TState extends BaseGameState, TInput extends BaseInput,
     replayHash = Math.imul(replayHash, 16777619) >>> 0;
   };
 
+  const turnBased = cfg.tickRateHz === 0 && !!module.currentTurnPlayerId;
   for (let tick = 1; tick <= opts.ticks; tick++) {
-    const inputs: TInput[] = [];
-    for (const bot of controllers) {
-      const outs = bot.c?.onTick?.(state, tick, bot.prng) ?? [];
-      for (const input of outs) {
-        input.playerId = bot.seat.playerId;
-        if (engine.validateInput({ playerId: bot.seat.playerId, username: "" }, input, state)) {
-          inputs.push(input);
+    let inputs: (TInput | SysInput)[];
+    if (turnBased) {
+      // One iteration = one turn: drive the seat that owns it, exactly like the
+      // runtime's bot-turn scheduler (minus the wall-clock think delay).
+      const currentId = module.currentTurnPlayerId!(state);
+      const bot = controllers.find(b => b.seat.playerId === currentId);
+      const input = bot?.c?.onTurn?.(state, tick, bot.prng) ?? null;
+      if (input) input.playerId = bot!.seat.playerId;
+      const valid = input
+        && engine.validateInput({ playerId: input.playerId, username: "" }, input, state);
+      // A passing/invalid seat falls back to the runtime's backstop: SYS_TURN_TIMEOUT.
+      inputs = valid ? [input] : [{ type: "SYS_TURN_TIMEOUT", deadlineTick: tick }];
+    } else {
+      const collected: TInput[] = [];
+      for (const bot of controllers) {
+        const outs = bot.c?.onTick?.(state, tick, bot.prng) ?? [];
+        for (const input of outs) {
+          input.playerId = bot.seat.playerId;
+          if (engine.validateInput({ playerId: bot.seat.playerId, username: "" }, input, state)) {
+            collected.push(input);
+          }
         }
       }
+      inputs = collected;
     }
     state = engine.update(state, inputs, tick);
     if (tick % hashEvery === 0) {

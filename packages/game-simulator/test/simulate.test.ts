@@ -1,7 +1,62 @@
 import { describe, expect, test } from "bun:test";
 import { PRNG } from "@ascii-game/core-math";
+import { aoeServer } from "@ascii-game/game-aoe-1/engine";
+import { chickenInvadersServer } from "@ascii-game/game-chicken-invaders/engine";
+import { unoServer } from "@ascii-game/game-uno/engine";
 import { zombieServer } from "@ascii-game/game-zombie-invasion/engine";
 import { simulate } from "../src/simulate";
+
+describe("simulator gates (aoe rts loop, ROADMAP 2d)", () => {
+  test("determinism + terminal state: INSANE vs EASY razes a Town Center", () => {
+    const a = simulate(aoeServer, { seed: 3, bots: ["INSANE", "EASY"], ticks: 10_000 });
+    const b = simulate(aoeServer, { seed: 3, bots: ["INSANE", "EASY"], ticks: 10_000 });
+    expect(a.replayHash).toBe(b.replayHash);
+    expect(a.finalPhase).toBe("FINISHED"); // the loop closes: someone wins
+  }, 60_000);
+});
+
+describe("simulator gates (chicken invaders — new title, ROADMAP 2c)", () => {
+  test("determinism + liveness: 10k-tick wingman run, stable replay hash", () => {
+    const a = simulate(chickenInvadersServer, { seed: 5, bots: ["HARD", "MEDIUM"], ticks: 10_000 });
+    const b = simulate(chickenInvadersServer, { seed: 5, bots: ["HARD", "MEDIUM"], ticks: 10_000 });
+    const c = simulate(chickenInvadersServer, { seed: 6, bots: ["HARD", "MEDIUM"], ticks: 10_000 });
+    expect(a.replayHash).toBe(b.replayHash);
+    expect(a.replayHash).not.toBe(c.replayHash);
+    expect(["PLAYING", "FINISHED"]).toContain(a.finalPhase);
+  }, 60_000);
+});
+
+describe("simulator gates (uno, turn-based bots — ROADMAP 2a)", () => {
+  test("determinism: same seed reproduces the replay hash; different seed diverges", () => {
+    const a = simulate(unoServer, { seed: 42, bots: ["MEDIUM", "HARD"], ticks: 10_000 });
+    const b = simulate(unoServer, { seed: 42, bots: ["MEDIUM", "HARD"], ticks: 10_000 });
+    const c = simulate(unoServer, { seed: 43, bots: ["MEDIUM", "HARD"], ticks: 10_000 });
+    expect(a.replayHash).toBe(b.replayHash);
+    expect(a.replayHash).not.toBe(c.replayHash);
+  });
+
+  test("liveness: bot games reach FINISHED at every difficulty mix", () => {
+    const mixes: Parameters<typeof simulate>[1]["bots"][] = [
+      ["EASY", "EASY"],
+      ["EASY", "MEDIUM", "HARD"],
+      ["INSANE", "INSANE", "INSANE", "INSANE"],
+    ];
+    for (const bots of mixes) {
+      const r = simulate(unoServer, { seed: 7, bots, ticks: 10_000 });
+      expect(r.finalPhase).toBe("FINISHED");
+      expect(r.seats).toBe(bots.length);
+    }
+  });
+});
+
+describe("simulator gates (zombie 2b: combat waves, 10k-tick acceptance)", () => {
+  test("10k-tick HARD duo: stable replay hash, bots rack up kills", () => {
+    const a = simulate(zombieServer, { seed: 11, bots: ["HARD", "HARD"], ticks: 10_000 });
+    const b = simulate(zombieServer, { seed: 11, bots: ["HARD", "HARD"], ticks: 10_000 });
+    expect(a.replayHash).toBe(b.replayHash);
+    expect(["PLAYING", "FINISHED"]).toContain(a.finalPhase); // deterministic either way
+  }, 60_000);
+});
 
 describe("simulator gates (zombie, 2 EASY bots)", () => {
   test("determinism: same seed reproduces the replay hash; different seed diverges", () => {

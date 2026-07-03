@@ -16,6 +16,8 @@ export interface RuntimeOptions {
   now?: () => number;
   /** Tests drive stepRealtime() manually; production leaves this on. */
   autoTick?: boolean;
+  /** Wall-ms per turn-based bot think tick (tests shrink it; default 250 ms). */
+  botSchedulerTickMs?: number;
 }
 
 /**
@@ -44,6 +46,7 @@ export class GameRuntime<TState extends BaseGameState, TInput extends BaseInput,
       maxFrameBytes: opts.maxFrameBytes ?? 4096,
       rateLimit: opts.rateLimit ?? { capacity: 10, refillPerSecond: 5 },
       now: opts.now ?? (() => Date.now()),
+      botSchedulerTickMs: opts.botSchedulerTickMs ?? 250,
     };
 
     const hz = module.manifest.config.tickRateHz;

@@ -1,9 +1,6 @@
 import type { GameManifest } from "@ascii-game/shared-types";
 import type { UnoBalance } from "@ascii-game/shared-types/games/uno";
 
-// Balance matches the pre-port engine behavior (F-33): 7-card deal. The penalty
-// counts are declared for ROADMAP 2a (DRAW_2 / WILD_DRAW_4 effects) but not yet
-// applied by the engine — legacy parity.
 export const manifest: GameManifest<UnoBalance> = {
   config: {
     gameId: "uno",
@@ -17,6 +14,20 @@ export const manifest: GameManifest<UnoBalance> = {
       initialCardsPerPlayer: 7,
       drawPenaltyCount: 2,
       wildPenaltyCount: 4,
+      actionCardPoints: 20,
+      wildCardPoints: 50,
+    },
+    botSupport: {
+      maxBots: 9,
+      // Turn-based tiers (docs/BOTS.md §2.1): strategyTier picks the planner,
+      // mistakeRatePermille adds human-looking (always LEGAL) errors, think delay
+      // is in 250 ms scheduler ticks. Realtime-only fields are neutral.
+      profiles: {
+        EASY:   { reactionDelayTicks: 1, actionsPerSecondFixed: 1000, mistakeRatePermille: 300, aimJitterFixed: 0, strategyTier: 0, lookaheadDepth: 0, thinkDelayTicksMin: 3, thinkDelayTicksMax: 8 },
+        MEDIUM: { reactionDelayTicks: 1, actionsPerSecondFixed: 1000, mistakeRatePermille: 120, aimJitterFixed: 0, strategyTier: 1, lookaheadDepth: 0, thinkDelayTicksMin: 2, thinkDelayTicksMax: 6 },
+        HARD:   { reactionDelayTicks: 1, actionsPerSecondFixed: 1000, mistakeRatePermille: 40,  aimJitterFixed: 0, strategyTier: 2, lookaheadDepth: 0, thinkDelayTicksMin: 2, thinkDelayTicksMax: 5 },
+        INSANE: { reactionDelayTicks: 1, actionsPerSecondFixed: 1000, mistakeRatePermille: 0,   aimJitterFixed: 0, strategyTier: 3, lookaheadDepth: 1, thinkDelayTicksMin: 1, thinkDelayTicksMax: 3 },
+      },
     },
     seedPolicy: "RANDOM_PER_ROOM",
     persistence: "REDIS_SNAPSHOT",
@@ -24,12 +35,14 @@ export const manifest: GameManifest<UnoBalance> = {
   },
   docs: {
     description:
-      "Classic UNO: shed your hand by matching the discard pile; wilds declare the next color. First empty hand wins.",
+      "Classic UNO: match the discard pile by color or value; SKIP/REVERSE/DRAW_2 and wilds "
+      + "play with full effects; wilds declare the next color. First empty hand wins the pot.",
     controls: [
       { input: "Click the draw pile (center-left card back)", action: "Draw a card (advances your turn)" },
-      { input: "Click a card in your hand", action: "Play that card (wilds declare RED for now)" },
+      { input: "Click a card in your hand", action: "Play that card (must match color or value)" },
+      { input: "Click a color swatch (after clicking a wild)", action: "Declare the wild's color" },
     ],
-    status: "Partial",
+    status: "Implemented",
   },
   // Face cards are NOT listed here: they are generated dynamically client-side
   // (client.ts preRenderCard) from each card's color/value, exactly like the

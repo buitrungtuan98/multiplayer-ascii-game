@@ -8,6 +8,7 @@ import type { ZombieClientInput, ZombieStateV2 } from "@ascii-game/shared-types"
 import { manifest } from "./manifest";
 
 const tmp = new Vector2();
+const tmp2 = new Vector2();
 
 export const zombieClient: ClientGameModule<ZombieStateV2, ZombieClientInput> = {
   manifest,
@@ -28,23 +29,67 @@ export const zombieClient: ClientGameModule<ZombieStateV2, ZombieClientInput> = 
   },
 
   renderFrame(rc: RenderContext<ZombieStateV2>): void {
-    const { renderer, ctx2d, prev, target, tLerp, camera, timeMs } = rc;
+    const { renderer, ctx2d, prev, target, tLerp, camera, timeMs, localPlayerId } = rc;
+    const width = ctx2d.canvas.width;
+
+    // Entities (interpolated); dead heroes become corpses.
     for (const entity of target.entities) {
       const pos = interpolateEntity(prev.entities, entity, tLerp);
       camera.toScreen(pos.x, pos.y, tmp);
       if (entity.kind === "ZOMBIE") {
         renderer.drawSprite(frameSpriteId("ZOMBIE", manifest.sprites, timeMs), tmp.x, tmp.y);
+      } else if (entity.state === "DEAD") {
+        renderer.drawSprite("HERO_DEAD", tmp.x, tmp.y);
       } else {
         renderer.drawSprite("HERO", tmp.x, tmp.y);
-        ctx2d.fillStyle = entity.id === rc.localPlayerId ? "#33FF33" : "#C0FFC0";
+        ctx2d.fillStyle = entity.id === localPlayerId ? "#33FF33" : "#C0FFC0";
         ctx2d.font = '10px "JetBrains Mono"';
         ctx2d.fillText(`HP: ${entity.hp}`, tmp.x, tmp.y - 10);
       }
     }
+
+    // One-tick shot tracers.
+    for (const shot of target.shots) {
+      camera.toScreen(shot.x1, shot.y1, tmp);
+      camera.toScreen(shot.x2, shot.y2, tmp2);
+      ctx2d.strokeStyle = shot.hitId ? "#FFFF33" : "#888888";
+      ctx2d.beginPath();
+      ctx2d.moveTo(tmp.x + 10, tmp.y + 10);
+      ctx2d.lineTo(tmp2.x + 10, tmp2.y + 10);
+      ctx2d.stroke();
+    }
+
+    // HUD: wave / score / grace countdown.
+    ctx2d.fillStyle = "#33FF33";
+    ctx2d.font = '14px "JetBrains Mono"';
+    const grace = target.graceUntilTick > 0
+      ? `  NEXT WAVE IN ${Math.max(0, Math.ceil((target.graceUntilTick - target.tick) / manifest.config.tickRateHz))}s`
+      : "";
+    ctx2d.fillText(`WAVE ${target.wave}  SCORE ${target.score}${grace}`, 20, 22);
+    const myKills = target.kills[localPlayerId] ?? 0;
+    ctx2d.font = '11px "JetBrains Mono"';
+    ctx2d.fillText(`KILLS: ${myKills}`, 20, 40);
+
+    // Spectate / game-over banners.
+    const me = target.entities.find(e => e.kind === "HERO" && e.id === localPlayerId);
+    if (target.phase === "FINISHED") {
+      ctx2d.fillStyle = "#FF3333";
+      ctx2d.font = '22px "JetBrains Mono"';
+      ctx2d.fillText(`TEAM WIPED — WAVE ${target.wave}, SCORE ${target.score}`, width / 2 - 220, 60);
+    } else if (me?.state === "DEAD") {
+      ctx2d.fillStyle = "#FF3333";
+      ctx2d.font = '16px "JetBrains Mono"';
+      ctx2d.fillText("YOU DIED — SPECTATING", width / 2 - 110, 60);
+    }
   },
 
-  mapPointer(): ZombieClientInput | null {
-    return null; // movement is keyboard-only until combat lands (ROADMAP 2b)
+  // Click = SHOOT at the clicked world position (the engine snaps to a nearby zombie).
+  mapPointer(ev: { x: number; y: number; button: number }, rc: RenderContext<ZombieStateV2>): ZombieClientInput | null {
+    rc.camera.toGrid(ev.x, ev.y, tmp);
+    const targetX = Math.round(tmp.x);
+    const targetY = Math.round(tmp.y);
+    if (targetX < -200_000 || targetX > 200_000 || targetY < -200_000 || targetY > 200_000) return null;
+    return { type: "SHOOT", playerId: "", targetX, targetY };
   },
 
   mapKey(ev: { key: string; repeat: boolean }): ZombieClientInput | null {

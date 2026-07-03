@@ -69,6 +69,8 @@ Goal: the framework in [FOUNDATION.md](./FOUNDATION.md), delivered by the strang
 
 ## Phase 2 — Games (per-title, then measured scale)
 
+> **Status: title work Implemented (2026-07-03)** — 2a (Uno: full card effects, shared-rules legality, scoring, bot tiers EASY→INSANE), 2b (Zombie: hitscan combat, waves, death/spectate, team-wipe, wingman bots), 2c (Chicken Invaders: built with `pnpm new-game`, ~1.1k LoC in one folder, zero new server code — the framework acceptance test passed), and 2d (AoE: gather/train/combat/elimination loop + 3-state bot) all landed with per-title acceptance met: live human-vs-bot sessions through the lobby to a terminal state, green 10k-tick simulator runs with stable replay hashes, re-pinned goldens (intentional rule changes called out per STANDARDS §7). 2e decided: SC stays a labeled demo (see decision log). The runtime gained the turn-based bot driver (`ServerGameModule.currentTurnPlayerId` + think-delay scheduler) that 2a required. **Open:** the measured-scale items 2f–2i remain gated on production telemetry.
+
 Goal: each title becomes a *complete* game on the foundation. Universal acceptance per title: **playable end-to-end vs bots** (1 human + bots from lobby → START → terminal state) **plus a green 10k-tick simulator run** with a stable replay hash ([BOTS.md](./BOTS.md) §3). Ordered by value/effort.
 
 | # | Title work | Content | Effort |
@@ -116,5 +118,6 @@ Goal: each title becomes a *complete* game on the foundation. Universal acceptan
 | 2026-07-02 | Durability (old P0.5): **per-game persistence policy** — turn-based snapshot+reload, realtime ephemeral. | FOUNDATION §4.6 (D6). |
 | 2026-07-02 | One generic worker host + one image parameterized by `GAME_ID`; per-game code consolidated to `packages/games/<id>`; bots colocated at `src/bot.ts`. | FOUNDATION D1/D2; [BOTS.md](./BOTS.md) §1.2. |
 | 2026-07-02 | Single-player = ordinary room with bot seats; bots are deterministic server-side input sources with data-driven difficulty. | [BOTS.md](./BOTS.md). |
-| *open* | 2e: StarCraft defer/merge decision. | Decide after 2d (AoE loop) ships. |
+| 2026-07-03 | Phase 2 title work (2a–2d) implemented; per-title acceptance verified live + via simulator gates. | Commits `feat(uno)`, `feat(zombie)`, `feat(chicken-invaders)`, `feat(aoe)` on the Phase-1/2 branch. |
+| 2026-07-03 | **2e decided: DEFER.** SC stays a movement demo, labeled "(Demo)" in its manifest (title + description) so the catalog/lobby are honest. Rationale from 2d's learnings: the full RTS loop now lives in AoE on shared SDK seams, so porting it to SC is S/M *when wanted* — but two near-identical RTS titles add no framework learning; revisit (port vs merge) only on real demand. | ROADMAP 2e; [packages/games/starcraft-1](../packages/games/starcraft-1/README.md). |
 | *open* | 2h: lockstep vs server-authoritative. | Recommendation: Option A for RTS, server-authoritative for the rest — only with an owner and after Phase-1 telemetry. |

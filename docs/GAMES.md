@@ -5,14 +5,14 @@
 
 ## Zombie Invasion CO-OP (`zombie-invasion`)
 
-**Status:** Partial — Co-op survival: heroes dodge an endless zombie horde that chases them via flow-field pathfinding.
+**Status:** Implemented — Co-op wave survival: shoot down an ever-growing zombie horde that chases you via flow-field pathfinding. Waves spawn from the map edges and grow bigger and tougher; a downed hero spectates; a team wipe ends the run. Score is the goal.
 
 | | |
 |---|---|
 | Type | LOCKSTEP_REALTIME |
 | Tick rate | 30 Hz |
 | Players | 1–4 |
-| Bots | up to 3 (EASY) |
+| Bots | up to 3 (EASY, MEDIUM, HARD, INSANE) |
 | Map | 100000×100000 (fixed-point) |
 | Persistence | EPHEMERAL |
 
@@ -21,6 +21,7 @@
 | Input | Action |
 |---|---|
 | WASD / Arrow keys | Move your hero |
+| Mouse click | Shoot at the clicked spot (snaps to a nearby zombie) |
 
 **Balance** *(source: `packages/games/zombie-invasion/src/manifest.ts`)*
 
@@ -33,17 +34,29 @@
 | `heroHp` | `100` |
 | `zombieHp` | `20` |
 | `heroSpawnFixed` | `{"x":50000,"y":50000}` |
+| `shootRangeFixed` | `30000` |
+| `shootDamage` | `10` |
+| `shootCooldownTicks` | `10` |
+| `aimRadiusFixed` | `5000` |
+| `zombieContactDamage` | `5` |
+| `zombieAttackIntervalTicks` | `15` |
+| `contactRangeFixed` | `2500` |
+| `baseWaveCount` | `8` |
+| `waveCountGrowth` | `4` |
+| `waveHpGrowth` | `10` |
+| `waveGraceTicks` | `90` |
+| `zombieKillScore` | `10` |
 
 ## Terminal UNO (`uno`)
 
-**Status:** Partial — Classic UNO: shed your hand by matching the discard pile; wilds declare the next color. First empty hand wins.
+**Status:** Implemented — Classic UNO: match the discard pile by color or value; SKIP/REVERSE/DRAW_2 and wilds play with full effects; wilds declare the next color. First empty hand wins the pot.
 
 | | |
 |---|---|
 | Type | TURN_BASED |
 | Tick rate | event-driven (turn-based) |
 | Players | 2–10 |
-| Bots | not supported yet |
+| Bots | up to 9 (EASY, MEDIUM, HARD, INSANE) |
 | Map | — |
 | Persistence | REDIS_SNAPSHOT |
 
@@ -52,7 +65,8 @@
 | Input | Action |
 |---|---|
 | Click the draw pile (center-left card back) | Draw a card (advances your turn) |
-| Click a card in your hand | Play that card (wilds declare RED for now) |
+| Click a card in your hand | Play that card (must match color or value) |
+| Click a color swatch (after clicking a wild) | Declare the wild's color |
 
 **Balance** *(source: `packages/games/uno/src/manifest.ts`)*
 
@@ -61,17 +75,19 @@
 | `initialCardsPerPlayer` | `7` |
 | `drawPenaltyCount` | `2` |
 | `wildPenaltyCount` | `4` |
+| `actionCardPoints` | `20` |
+| `wildCardPoints` | `50` |
 
 ## Age of Empires 1 ASCII Edition (`aoe-1`)
 
-**Status:** Partial — ASCII RTS: each player gets a Town Center and villagers on an isometric map dotted with trees. Select and move units; gathering and combat are roadmap (2d).
+**Status:** Implemented — ASCII RTS with the full minimal loop: villagers chop trees for wood, Town Centers train villagers and clubmen, armies fight with range/cooldown combat, and losing your Town Center eliminates you — last player standing wins.
 
 | | |
 |---|---|
 | Type | LOCKSTEP_REALTIME |
 | Tick rate | 15 Hz |
 | Players | 1–8 |
-| Bots | not supported yet |
+| Bots | up to 7 (EASY, MEDIUM, HARD, INSANE) |
 | Map | 20000×20000 (fixed-point) |
 | Persistence | EPHEMERAL |
 
@@ -80,7 +96,10 @@
 | Input | Action |
 |---|---|
 | Click own unit | Select it |
-| Click ground | Move the selected unit there |
+| Click a tree (villager selected) | Gather wood |
+| Click an enemy (unit selected) | Attack it |
+| Click ground (unit selected) | Move there |
+| V / C | Train a villager / clubman at your Town Center |
 
 **Balance** *(source: `packages/games/aoe-1/src/manifest.ts`)*
 
@@ -90,15 +109,31 @@
 | `villagerHp` | `25` |
 | `townCenterHp` | `600` |
 | `treeCount` | `20` |
-| `treeHp` | `50` |
 | `treeWood` | `100` |
 | `startWood` | `200` |
 | `startFood` | `200` |
 | `moveSpeedFixed` | `150` |
+| `gatherIntervalTicks` | `15` |
+| `gatherAmount` | `5` |
+| `gatherRangeFixed` | `800` |
+| `villagerCostFood` | `50` |
+| `clubmanCostFood` | `0` |
+| `clubmanCostWood` | `40` |
+| `villagerBuildTicks` | `60` |
+| `clubmanBuildTicks` | `90` |
+| `tcSpawnOffsetFixed` | `1500` |
+| `clubmanHp` | `50` |
+| `clubmanDamage` | `5` |
+| `villagerDamage` | `2` |
+| `attackRangeFixed` | `900` |
+| `attackCooldownTicks` | `15` |
+| `botVillagerTargetByTier` | `[4,5,6,7]` |
+| `botArmyTargetByTier` | `[2,3,5,8]` |
+| `botAttackTickByTier` | `[1200,900,600,300]` |
 
-## StarCraft ASCII Edition (`starcraft-1`)
+## StarCraft ASCII Edition (Demo) (`starcraft-1`)
 
-**Status:** Partial — Isometric ASCII RTS prototype: each player commands a base, marines, and a flying mutalisk on a shared space map.
+**Status:** Partial — Isometric ASCII RTS movement demo: each player commands a base, marines, and a flying mutalisk on a shared space map. Deliberately frozen as a demo (ROADMAP 2e decision): AoE carries the full RTS loop; SC gets it ported — or the two merge — when there is real demand for a second RTS.
 
 | | |
 |---|---|
@@ -127,3 +162,69 @@
 | `mutaliskHp` | `120` |
 | `groundSpeedFixed` | `200` |
 | `flySpeedFixed` | `400` |
+
+## Chicken Invaders ASCII (`chicken-invaders`)
+
+**Status:** Implemented — Chicken Invaders-style fixed shooter: formations of chickens sweep overhead in SWAY/WHEEL/DIVE patterns, eggs rain down, drops upgrade your gun, and a boss arrives every 5th wave. Endless co-op waves — shared defeat, score is the goal.
+
+| | |
+|---|---|
+| Type | LOCKSTEP_REALTIME |
+| Tick rate | 30 Hz |
+| Players | 1–4 |
+| Bots | up to 3 (EASY, MEDIUM, HARD, INSANE) |
+| Map | 80000×50000 (fixed-point) |
+| Persistence | EPHEMERAL |
+
+**Controls**
+
+| Input | Action |
+|---|---|
+| A/D or ←/→ | Move your ship |
+| Space (or click) | Fire |
+| M | Launch a missile (clears eggs, blasts the screen) |
+
+**Balance** *(source: `packages/games/chicken-invaders/src/manifest.ts`)*
+
+| Constant | Value |
+|---|---|
+| `shipSpeedFixed` | `1500` |
+| `shipYFixed` | `46000` |
+| `shipHitRadiusFixed` | `2500` |
+| `fireCooldownTicks` | `[8,7,6,5]` |
+| `shotSpeedFixed` | `2500` |
+| `shotDamage` | `1000` |
+| `shotHitRadiusFixed` | `3000` |
+| `chickenBaseHp` | `2000` |
+| `chickenHpPerWave` | `500` |
+| `formationCols` | `8` |
+| `formationRows` | `3` |
+| `slotSpacingXFixed` | `8000` |
+| `slotSpacingYFixed` | `5000` |
+| `swayAmplitudeFixed` | `8000` |
+| `swayPeriodTicks` | `240` |
+| `descentPerTickFixed` | `20` |
+| `descentMaxFixed` | `12000` |
+| `wheelRadiusFixed` | `6000` |
+| `wheelPeriodTicks` | `360` |
+| `divePeriodTicks` | `150` |
+| `diveDepthFixed` | `25000` |
+| `eggRatePermilleBase` | `3` |
+| `eggRatePermillePerWave` | `1` |
+| `eggRatePermilleCap` | `15` |
+| `eggFallSpeedFixed` | `800` |
+| `dropRatesPermille` | `{"gift":120,"food":300,"missile":40}` |
+| `dropFallSpeedFixed` | `600` |
+| `dropPickupRadiusFixed` | `3000` |
+| `missileDamage` | `10000` |
+| `bossEveryNWaves` | `5` |
+| `bossBaseHp` | `60000` |
+| `bossHpPerBoss` | `20000` |
+| `bossYFixed` | `12000` |
+| `bossSpeedFixed` | `600` |
+| `bossHitRadiusFixed` | `6000` |
+| `bossEggRatePermille` | `30` |
+| `livesStart` | `3` |
+| `respawnTicks` | `60` |
+| `waveGraceTicks` | `90` |
+| `scoreTable` | `{"chicken":100,"boss":5000,"food":50}` |

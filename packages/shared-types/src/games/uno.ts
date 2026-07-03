@@ -15,13 +15,12 @@ export interface UnoCardV2 {
   value: UnoValue;
 }
 
-/** Balance values match the pre-port engine behavior (F-33): 7-card deal; the
- *  penalty counts are declared for ROADMAP 2a (DRAW_2/WILD_DRAW_4 effects) —
- *  the engine does not apply them yet, keeping legacy parity. */
 export interface UnoBalance {
   initialCardsPerPlayer: number;  // 7
-  drawPenaltyCount: number;       // 2
-  wildPenaltyCount: number;       // 4
+  drawPenaltyCount: number;       // 2  (DRAW_2 victim draws this many, loses turn)
+  wildPenaltyCount: number;       // 4  (WILD_DRAW_4 victim draws this many, loses turn)
+  actionCardPoints: number;       // 20 (SKIP/REVERSE/DRAW_2 held at game end)
+  wildCardPoints: number;         // 50 (WILD/WILD_DRAW_4 held at game end)
 }
 
 export interface UnoStateV2 extends BaseGameState {
@@ -33,6 +32,8 @@ export interface UnoStateV2 extends BaseGameState {
   discardPile: UnoCardV2[];
   currentColor: UnoColor;   // effective color after a WILD is declared
   winnerId: string | null;
+  /** Filled once on win: losers hold their hand's point value, winner holds the sum. */
+  scores: Record<string, number> | null;
 }
 
 export type UnoClientInput =

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | **Framework Implemented; per-game bots Partial** (2026-07-03, ROADMAP 1.10). Live end-to-end: bot seats via `create-room {bots}`, difficulty profiles in manifests, per-seat deterministic PRNG, the same validated pipeline as humans, and `packages/game-simulator` determinism/liveness gates. Delta: contracts live in `shared-types/src/engine.ts` (`IBotController`) and `manifest.ts` (`BotDifficultyProfile`), not a separate `bots.ts`. Shipped bots: zombie EASY "wanderer" only — the smarter per-game bots of §2 ship with each title's Phase-2 completion ([ROADMAP.md](./ROADMAP.md) 2a–2d). |
+| **Status** | **Implemented** (framework 2026-07-03 ROADMAP 1.10; per-game bots 2026-07-03 ROADMAP 2a–2d). Live end-to-end: bot seats via `create-room {bots}` (exposed in the lobby form), difficulty profiles in manifests, per-seat deterministic PRNG, the same validated pipeline as humans, and `packages/game-simulator` determinism/liveness gates with 10k-tick acceptance runs. Deltas: contracts live in `shared-types/src/engine.ts` (`IBotController`) and `manifest.ts` (`BotDifficultyProfile`), not a separate `bots.ts`; the turn-based driver is `ServerGameModule.currentTurnPlayerId` + a runtime think-delay scheduler; Uno INSANE's "1-ply lookahead" is a follow-up-count self-lookahead (see `packages/games/uno/src/bot.ts`). Shipped tiers EASY→INSANE: Uno (§2.1), zombie wingman (§2.2), AoE 3-state RTS (§2.3), chicken wingman (§2.4). SC has no bot (demo — ROADMAP 2e decision). |
 | **Date** | 2026-07-02 (framework implemented 2026-07-03) |
 | **Delivers** | Single-player mode (1 human + bots in an ordinary room), multiplayer bot backfill (seam), difficulty levels EASY→INSANE, and a headless simulator that doubles as a CI gate |
 

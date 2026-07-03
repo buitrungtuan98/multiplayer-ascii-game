@@ -20,4 +20,7 @@ export interface ServerGameModule<
   inputSchema: ZodType<TInput>;
   /** Bot seam (docs/BOTS.md): colocated at src/bot.ts, wired here. */
   createBot?(seat: Seat, difficulty: BotDifficulty, config: RoomInitConfig<TBalance>): IBotController<TState, TInput>;
+  /** TURN_BASED games expose whose turn it is so the runtime/simulator can drive
+   *  bot seats' onTurn (docs/BOTS.md §1.5) without knowing the state shape. */
+  currentTurnPlayerId?(state: TState): string | null;
 }

@@ -1,9 +1,12 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { Terminal, Globe, Server, Lock } from 'lucide-react';
+import { Terminal, Globe, Server, Lock, Bot } from 'lucide-react';
 import { AsciiBox, AsciiButton } from '@ascii-game/ui-ascii';
-import { RoomMetadata } from '@ascii-game/shared-types';
+import { BotDifficulty, RoomMetadata } from '@ascii-game/shared-types';
+import { ManifestRegistry } from '@ascii-game/game-configs';
+
+const BOT_DIFFICULTIES: BotDifficulty[] = ['EASY', 'MEDIUM', 'HARD', 'INSANE'];
 
 // Computed lazily (client-side only): the old module-scope default was a single-quoted
 // '${window.location.host}' literal that never interpolated (F-04), and '/api-lobby'
@@ -29,6 +32,11 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
     setPlayerName(name => name || 'Guest_' + (Date.now() % 9999));
   }, []);
   const [roomType, setRoomType] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC');
+  // Bot seats (docs/BOTS.md §1.5): single-player = 1 human + bots in an ordinary room.
+  const botSupport = ManifestRegistry[params.gameId]?.config.botSupport;
+  const supportedDifficulties = BOT_DIFFICULTIES.filter(d => botSupport?.profiles[d]);
+  const [botCount, setBotCount] = useState(0);
+  const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('EASY');
   const [blink, setBlink] = useState(true);
   const [publicRooms, setPublicRooms] = useState<RoomMetadata[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
@@ -85,6 +93,7 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
           gameId: params.gameId,
           hostName: playerName.trim(),
           visibility: roomType,
+          bots: Array.from({ length: botCount }, () => ({ difficulty: botDifficulty })),
         }),
       });
 
@@ -213,6 +222,38 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
                     </div>
                   </div>
                 </div>
+
+                {botSupport && supportedDifficulties.length > 0 && (
+                  <div data-testid="bot-config">
+                    <label className="block text-[#C0FFC0] text-sm mb-2 flex items-center">
+                      <Bot size={16} className="mr-2" /> &gt; MÁY (BOT): {botCount === 0 ? 'TẮT' : `${botCount} BOT`}
+                    </label>
+                    <div className="flex gap-2 mb-2">
+                      {Array.from({ length: botSupport.maxBots + 1 }, (_, n) => (
+                        <div
+                          key={n}
+                          onClick={() => setBotCount(n)}
+                          className={`px-3 py-2 border cursor-pointer transition-all text-sm ${botCount === n ? 'border-[#33FF33] bg-[#002200] text-[#33FF33]' : 'border-[#005500] text-[#00AA00] hover:border-[#00AA00]'}`}
+                        >
+                          {n}
+                        </div>
+                      ))}
+                    </div>
+                    {botCount > 0 && (
+                      <div className="flex gap-2 flex-wrap">
+                        {supportedDifficulties.map(d => (
+                          <div
+                            key={d}
+                            onClick={() => setBotDifficulty(d)}
+                            className={`px-3 py-2 border cursor-pointer transition-all text-xs ${botDifficulty === d ? 'border-[#33FF33] bg-[#002200] text-[#33FF33]' : 'border-[#005500] text-[#00AA00] hover:border-[#00AA00]'}`}
+                          >
+                            {d}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {errorMsg && <div className="text-red-500 text-sm font-bold mt-2">! {errorMsg}</div>}
 
