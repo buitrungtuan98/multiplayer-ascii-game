@@ -6,7 +6,7 @@ import type { ScBalance } from "@ascii-game/shared-types/games/starcraft-1";
 export const manifest: GameManifest<ScBalance> = {
   config: {
     gameId: "starcraft-1",
-    gameTitle: "StarCraft ASCII Edition",
+    gameTitle: "StarCraft ASCII Edition (Demo)",
     gameType: "LOCKSTEP_REALTIME",
     tickRateHz: 15,
     maxPlayers: 8,
@@ -26,7 +26,11 @@ export const manifest: GameManifest<ScBalance> = {
     persistence: "EPHEMERAL",
   },
   docs: {
-    description: "Isometric ASCII RTS prototype: each player commands a base, marines, and a flying mutalisk on a shared space map.",
+    description:
+      "Isometric ASCII RTS movement demo: each player commands a base, marines, and a "
+      + "flying mutalisk on a shared space map. Deliberately frozen as a demo (ROADMAP 2e "
+      + "decision): AoE carries the full RTS loop; SC gets it ported — or the two merge — "
+      + "when there is real demand for a second RTS.",
     controls: [
       { input: "Click own unit", action: "Select it (white box)" },
       { input: "Click ground", action: "Order the selected unit to move there" },

@@ -131,9 +131,9 @@
 | `botArmyTargetByTier` | `[2,3,5,8]` |
 | `botAttackTickByTier` | `[1200,900,600,300]` |
 
-## StarCraft ASCII Edition (`starcraft-1`)
+## StarCraft ASCII Edition (Demo) (`starcraft-1`)
 
-**Status:** Partial — Isometric ASCII RTS prototype: each player commands a base, marines, and a flying mutalisk on a shared space map.
+**Status:** Partial — Isometric ASCII RTS movement demo: each player commands a base, marines, and a flying mutalisk on a shared space map. Deliberately frozen as a demo (ROADMAP 2e decision): AoE carries the full RTS loop; SC gets it ported — or the two merge — when there is real demand for a second RTS.
 
 | | |
 |---|---|
