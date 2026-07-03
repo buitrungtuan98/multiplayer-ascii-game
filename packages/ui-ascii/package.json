@@ -2,11 +2,9 @@
   "name": "@ascii-game/ui-ascii",
   "version": "1.0.0",
   "private": true,
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "main": "src/index.ts",
   "scripts": {
     "lint": "eslint src/**/*.tsx src/**/*.ts",
-    "build": "tsc && cp src/global-crt.css dist/",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

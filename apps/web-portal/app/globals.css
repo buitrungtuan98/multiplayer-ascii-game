@@ -1,7 +1,7 @@
 /* External font CDN @import removed: it render-blocks the whole client when the CDN
    is slow/unreachable (hydration never runs). Monospace fallbacks cover the look;
    self-hosting the font is tracked in ROADMAP 1.8 hygiene. */
-@import '@ascii-game/ui-ascii/dist/global-crt.css';
+@import '@ascii-game/ui-ascii/src/global-crt.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
