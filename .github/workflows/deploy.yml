@@ -1,25 +1,78 @@
-name: CD - Deploy to Oracle VPS
+name: CD - Build, Push, Deploy
+
+# F-24 fixed (ENGINEERING_STANDARDS §11): images are built and tagged (git SHA) in CI
+# and pushed to GHCR; the VPS only pulls tags and flips — no git checkout or build on
+# production hosts. The rollout is health-gated (compose --wait over the services'
+# healthchecks) and rolls back to the last good tag on failure (infra/scripts/deploy.sh).
+# No third-party actions: the one action used (first-party checkout) is pinned by SHA.
 
 on:
   push:
     branches:
       - main
 
+env:
+  REGISTRY: ghcr.io
+
 jobs:
-  deploy:
+  build-push:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Deploy to Server via SSH
-        uses: appleboy/ssh-action@master
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            cd ~/my-ascii-game-universe
-            git fetch --all && git reset --hard origin/main
-            docker compose down
-            docker compose up -d --build
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push images (git-SHA + latest tags)
+        run: |
+          set -euo pipefail
+          OWNER="${{ github.repository_owner }}"
+          SHA="${{ github.sha }}"
+          build_push() { # name dockerfile context
+            docker build -f "$2" \
+              -t "$REGISTRY/$OWNER/$1:$SHA" \
+              -t "$REGISTRY/$OWNER/$1:latest" "$3"
+            docker push "$REGISTRY/$OWNER/$1:$SHA"
+            docker push "$REGISTRY/$OWNER/$1:latest"
+          }
+          build_push ascii-game-server Dockerfile .
+          build_push ascii-home apps/home-page/Dockerfile .
+          build_push ascii-portal apps/web-portal/Dockerfile .
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build-push
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Configure SSH
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          if [ -n "${{ secrets.SERVER_HOST_KEY }}" ]; then
+            # Preferred: the host key is a secret — no trust-on-first-scan window.
+            printf '%s\n' "${{ secrets.SERVER_HOST_KEY }}" >> ~/.ssh/known_hosts
+          else
+            ssh-keyscan -H "${{ secrets.SERVER_HOST }}" >> ~/.ssh/known_hosts
+          fi
+
+      - name: Ship deployment artifacts (compose + nginx conf + deploy script)
+        run: |
+          set -euo pipefail
+          DEST="${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}"
+          ssh -i ~/.ssh/id_deploy "$DEST" "mkdir -p ~/ascii-game/infra/nginx ~/ascii-game/infra/scripts"
+          scp -i ~/.ssh/id_deploy docker-compose.yml "$DEST:~/ascii-game/docker-compose.yml"
+          scp -i ~/.ssh/id_deploy infra/nginx/nginx.conf "$DEST:~/ascii-game/infra/nginx/nginx.conf"
+          scp -i ~/.ssh/id_deploy infra/scripts/deploy.sh "$DEST:~/ascii-game/infra/scripts/deploy.sh"
+
+      - name: Deploy (pull tag, health-gated, auto-rollback)
+        run: |
+          ssh -i ~/.ssh/id_deploy "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}" \
+            "APP_DIR=~/ascii-game bash ~/ascii-game/infra/scripts/deploy.sh '${{ github.sha }}'"

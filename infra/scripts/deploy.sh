@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Health-gated, rollback-capable deploy (the F-24 fix; ENGINEERING_STANDARDS §11).
+# Runs ON the VPS, invoked by .github/workflows/deploy.yml over ssh:
+#   APP_DIR=~/ascii-game deploy.sh <image-tag>
+#
+# Contract:
+#   - docker-compose.yml references images as ghcr.io/<owner>/<name>:${TAG:-latest};
+#     this script pins TAG in .env, pulls, and health-gates the flip with
+#     `compose up --wait` (every service defines a healthcheck).
+#   - Success records the tag in .last-good-tag; failure rolls back to it.
+#   - One-time server setup (documented in CONTRIBUTING.md): `docker login ghcr.io`
+#     with a read:packages token, and CF_TUNNEL_TOKEN_1/2 + GUEST_TOKEN_SECRET in .env.
+set -euo pipefail
+
+APP_DIR="${APP_DIR:-$HOME/ascii-game}"
+TAG="${1:?usage: deploy.sh <image-tag>}"
+WAIT_TIMEOUT="${WAIT_TIMEOUT:-120}"
+cd "$APP_DIR"
+LAST_GOOD_FILE=".last-good-tag"
+
+set_tag() {
+  touch .env
+  grep -v '^TAG=' .env > .env.tmp || true
+  echo "TAG=$1" >> .env.tmp
+  mv .env.tmp .env
+}
+
+rollout() { # $1 = tag being rolled out (for logs only; .env already carries it)
+  docker compose pull --quiet
+  docker compose up -d --wait --wait-timeout "$WAIT_TIMEOUT"
+}
+
+set_tag "$TAG"
+if rollout "$TAG"; then
+  echo "$TAG" > "$LAST_GOOD_FILE"
+  docker image prune -f >/dev/null 2>&1 || true
+  echo "deploy OK: $TAG"
+  exit 0
+fi
+
+echo "deploy FAILED for $TAG" >&2
+if [ -s "$LAST_GOOD_FILE" ]; then
+  PREV="$(cat "$LAST_GOOD_FILE")"
+  echo "rolling back to last good tag: $PREV" >&2
+  set_tag "$PREV"
+  if rollout "$PREV"; then
+    echo "rollback OK: running $PREV" >&2
+  else
+    echo "ROLLBACK ALSO FAILED — manual intervention required" >&2
+  fi
+else
+  echo "no last good tag recorded — leaving the failed state for inspection" >&2
+fi
+exit 1

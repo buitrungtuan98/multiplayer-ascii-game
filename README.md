@@ -37,13 +37,13 @@ Full description: [ARCHITECTURE.md](./ARCHITECTURE.md).
 | Service (compose name) | Role | Port | Runtime |
 |---|---|---|---|
 | `home-app` | Landing site (`/`, `/about`) | 3000 | Next.js 14 |
-| — (dev only) `web-portal` | Game client (`/lobby/[gameId]`, `/play/[roomCode]`) | 3001 | Next.js 14 |
+| `web-portal` | Game client (`/lobby/[gameId]`, `/play/[roomCode]`) | 3001 | Next.js 14 |
 | `game-lobby` | Room create/join API + lobby WebSocket | 8080 | Bun |
-| `game-worker-1` | Generic worker (`GAME_ID=uno`) | 8081 | Bun |
-| `game-worker-2` | Generic worker (`GAME_ID=zombie-invasion`) | 8082 | Bun |
-| `game-worker-3` | Generic worker (`GAME_ID=aoe-1`) | 8083 | Bun |
-| `game-worker-4` | Generic worker (`GAME_ID=starcraft-1`) | 8084 | Bun |
-| `game-worker-5` | Generic worker (`GAME_ID=chicken-invaders`) | 8085 | Bun |
+| `game-worker-uno` | Generic worker (`GAME_ID=uno`) | 8081 | Bun |
+| `game-worker-zombie-invasion` | Generic worker (`GAME_ID=zombie-invasion`) | 8082 | Bun |
+| `game-worker-aoe-1` | Generic worker (`GAME_ID=aoe-1`) | 8083 | Bun |
+| `game-worker-starcraft-1` | Generic worker (`GAME_ID=starcraft-1`) | 8084 | Bun |
+| `game-worker-chicken-invaders` | Generic worker (`GAME_ID=chicken-invaders`) | 8085 | Bun |
 | `redis-state-engine` | Room metadata + state (no persistence) | 6379 | Redis (alpine) |
 | `nginx-gateway` | Reverse proxy / WS routing | 80 (internal) | nginx |
 | `cf-tunnel-1/2` | Cloudflare Tunnel daemons | — | cloudflared |
@@ -77,7 +77,7 @@ docker compose up -d
 
 There is also `./start_app.sh`, which launches the zombie worker + lobby + portal in the background with `.log`/`.pid` files.
 
-> **Known caveat:** the nginx/tunnel gateway path is generated from the canonical topology and clients only consume lobby-issued `wsUrl`s (the F-19 defect class is structurally gone), but it has **not yet been verified in a staging deployment**, and the deploy pipeline itself is still unhardened (F-24) — see the Phase 1 status block in [docs/ROADMAP.md](./docs/ROADMAP.md).
+> **Deployment status:** the gateway path is generated from the canonical topology and **verified end-to-end through a real nginx** (browser session with all WebSockets on `/api-lobby` and `/ws/<gameId>/` — no direct ports); the deploy pipeline is hardened (F-24 fixed: GHCR images by git SHA, health-gated rollout, auto-rollback). Still pending: the first run on the real VPS + Cloudflare tunnel — see the 1.8 status in [docs/ROADMAP.md](./docs/ROADMAP.md).
 
 ## Repository map
 
