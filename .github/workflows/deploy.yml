@@ -84,6 +84,44 @@ jobs:
           scp infra/nginx/nginx.conf vps:~/ascii-game/infra/nginx/nginx.conf
           scp infra/scripts/deploy.sh vps:~/ascii-game/infra/scripts/deploy.sh
 
+      # The app's runtime config lives in GitHub Secrets — the single source of
+      # truth. Each deploy rewrites the VPS .env from them (compose reads it at
+      # runtime); deploy.sh appends the TAG= line afterwards. No hand-managed
+      # files on the server.
+      - name: Sync app config to the VPS (.env from GitHub Secrets)
+        env:
+          GUEST_TOKEN_SECRET: ${{ secrets.GUEST_TOKEN_SECRET }}
+          CF_TUNNEL_TOKEN_1: ${{ secrets.CF_TUNNEL_TOKEN_1 }}
+          CF_TUNNEL_TOKEN_2: ${{ secrets.CF_TUNNEL_TOKEN_2 }}
+          PUBLIC_ORIGIN: ${{ secrets.PUBLIC_ORIGIN }}
+          CORS_ORIGINS: ${{ secrets.CORS_ORIGINS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GUEST_TOKEN_SECRET" ]; then
+            echo "::error::GUEST_TOKEN_SECRET secret is not set (required in production - tokens cannot be signed without it)"
+            exit 1
+          fi
+          {
+            printf 'GUEST_TOKEN_SECRET=%s\n' "$GUEST_TOKEN_SECRET"
+            printf 'CF_TUNNEL_TOKEN_1=%s\n'  "$CF_TUNNEL_TOKEN_1"
+            printf 'CF_TUNNEL_TOKEN_2=%s\n'  "$CF_TUNNEL_TOKEN_2"
+            printf 'PUBLIC_ORIGIN=%s\n'      "$PUBLIC_ORIGIN"
+            printf 'CORS_ORIGINS=%s\n'       "$CORS_ORIGINS"
+          } | ssh vps "umask 177 && cat > ~/ascii-game/.env"
+
+      # Optional: a read:packages PAT in GHCR_PULL_TOKEN logs the VPS into GHCR
+      # automatically. Leave it unset if the packages are public.
+      - name: Authorize GHCR pulls on the VPS
+        env:
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "$GHCR_PULL_TOKEN" ]; then
+            printf '%s' "$GHCR_PULL_TOKEN" | ssh vps "docker login ghcr.io -u '${{ github.repository_owner }}' --password-stdin"
+          else
+            echo "GHCR_PULL_TOKEN not set - assuming public packages or an existing docker login on the VPS"
+          fi
+
       - name: Deploy (pull tag, health-gated, auto-rollback)
         run: |
           ssh vps "APP_DIR=~/ascii-game bash ~/ascii-game/infra/scripts/deploy.sh '${{ github.sha }}'"
