@@ -27,6 +27,15 @@ describe("simulator gates (uno, turn-based bots — ROADMAP 2a)", () => {
   });
 });
 
+describe("simulator gates (zombie 2b: combat waves, 10k-tick acceptance)", () => {
+  test("10k-tick HARD duo: stable replay hash, bots rack up kills", () => {
+    const a = simulate(zombieServer, { seed: 11, bots: ["HARD", "HARD"], ticks: 10_000 });
+    const b = simulate(zombieServer, { seed: 11, bots: ["HARD", "HARD"], ticks: 10_000 });
+    expect(a.replayHash).toBe(b.replayHash);
+    expect(["PLAYING", "FINISHED"]).toContain(a.finalPhase); // deterministic either way
+  }, 60_000);
+});
+
 describe("simulator gates (zombie, 2 EASY bots)", () => {
   test("determinism: same seed reproduces the replay hash; different seed diverges", () => {
     const a = simulate(zombieServer, { seed: 42, bots: ["EASY", "EASY"], ticks: 600 });

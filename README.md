@@ -22,7 +22,7 @@ Full description: [ARCHITECTURE.md](./ARCHITECTURE.md).
 <!-- docgen:begin:game-catalog -->
 | Game | id | Type | Tick | Players | Bots | Status |
 |---|---|---|---|---|---|---|
-| Zombie Invasion CO-OP | `zombie-invasion` | LOCKSTEP_REALTIME | 30 | 1–4 | EASY | Partial |
+| Zombie Invasion CO-OP | `zombie-invasion` | LOCKSTEP_REALTIME | 30 | 1–4 | EASY/MEDIUM/HARD/INSANE | Implemented |
 | Terminal UNO | `uno` | TURN_BASED | event | 2–10 | EASY/MEDIUM/HARD/INSANE | Implemented |
 | Age of Empires 1 ASCII Edition | `aoe-1` | LOCKSTEP_REALTIME | 15 | 1–8 | — | Partial |
 | StarCraft ASCII Edition | `starcraft-1` | LOCKSTEP_REALTIME | 15 | 1–8 | — | Partial |

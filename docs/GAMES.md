@@ -5,14 +5,14 @@
 
 ## Zombie Invasion CO-OP (`zombie-invasion`)
 
-**Status:** Partial — Co-op survival: heroes dodge an endless zombie horde that chases them via flow-field pathfinding.
+**Status:** Implemented — Co-op wave survival: shoot down an ever-growing zombie horde that chases you via flow-field pathfinding. Waves spawn from the map edges and grow bigger and tougher; a downed hero spectates; a team wipe ends the run. Score is the goal.
 
 | | |
 |---|---|
 | Type | LOCKSTEP_REALTIME |
 | Tick rate | 30 Hz |
 | Players | 1–4 |
-| Bots | up to 3 (EASY) |
+| Bots | up to 3 (EASY, MEDIUM, HARD, INSANE) |
 | Map | 100000×100000 (fixed-point) |
 | Persistence | EPHEMERAL |
 
@@ -21,6 +21,7 @@
 | Input | Action |
 |---|---|
 | WASD / Arrow keys | Move your hero |
+| Mouse click | Shoot at the clicked spot (snaps to a nearby zombie) |
 
 **Balance** *(source: `packages/games/zombie-invasion/src/manifest.ts`)*
 
@@ -33,6 +34,18 @@
 | `heroHp` | `100` |
 | `zombieHp` | `20` |
 | `heroSpawnFixed` | `{"x":50000,"y":50000}` |
+| `shootRangeFixed` | `30000` |
+| `shootDamage` | `10` |
+| `shootCooldownTicks` | `10` |
+| `aimRadiusFixed` | `5000` |
+| `zombieContactDamage` | `5` |
+| `zombieAttackIntervalTicks` | `15` |
+| `contactRangeFixed` | `2500` |
+| `baseWaveCount` | `8` |
+| `waveCountGrowth` | `4` |
+| `waveHpGrowth` | `10` |
+| `waveGraceTicks` | `90` |
+| `zombieKillScore` | `10` |
 
 ## Terminal UNO (`uno`)
 
