@@ -1,15 +1,15 @@
 # ASCII Multiplayer Game Universe
 
-A zero-cost, browser-based multiplayer game platform. Four games — **Uno**, **Zombie Invasion**, **Age of Empires ASCII**, and **StarCraft ASCII** — rendered entirely as ASCII art on HTML5 Canvas, driven by deterministic fixed-point game engines behind Bun WebSocket servers, coordinated through in-memory Redis, and served from a single free-tier VPS through Cloudflare Tunnel.
+A zero-cost, browser-based multiplayer game platform. Five titles — **Uno**, **Zombie Invasion**, **Chicken Invaders**, **Age of Empires ASCII**, and **StarCraft ASCII** (demo) — rendered entirely as ASCII art on HTML5 Canvas, driven by deterministic fixed-point game engines behind Bun WebSocket servers, coordinated through in-memory Redis, and served from a single free-tier VPS through Cloudflare Tunnel. Every title is playable multiplayer **or** single-player against server-side bots.
 
-> **Project status:** foundation complete (ROADMAP Phases 0 + 1) — all four games run on the shared framework ([docs/FOUNDATION.md](./docs/FOUNDATION.md)): one generic worker, one client shell, HMAC guest tokens, validated inputs, bot seats for single-player, and docs generated from code (`docgen --check` gates CI). Remaining before production: deploy-pipeline hardening (F-24) and staging verification through the tunnel — see the Phase 1 status block in [docs/ROADMAP.md](./docs/ROADMAP.md). The defect inventory is [docs/ARCHITECTURE_REVIEW.md](./docs/ARCHITECTURE_REVIEW.md) (F-01…F-42). Status labels in [ARCHITECTURE.md](./ARCHITECTURE.md) are authoritative.
+> **Project status:** foundation + games complete (ROADMAP Phases 0–2 title work) — every title runs on the shared framework ([docs/FOUNDATION.md](./docs/FOUNDATION.md)): one generic worker, one client shell, HMAC guest tokens, validated inputs, bot tiers EASY→INSANE for single-player, docs generated from code (`docgen --check` gates CI), and a scaffolder that shipped title #5 with zero new server code. Remaining before production: deploy-pipeline hardening (F-24) and staging verification through the tunnel — see the status blocks in [docs/ROADMAP.md](./docs/ROADMAP.md). The defect inventory is [docs/ARCHITECTURE_REVIEW.md](./docs/ARCHITECTURE_REVIEW.md) (F-01…F-42). Status labels in [ARCHITECTURE.md](./ARCHITECTURE.md) are authoritative.
 
 ## Architecture at a glance
 
 ```
 Browser ──HTTPS/WSS──► Cloudflare Edge ──tunnel──► nginx-gateway ──► home-app (Next.js)
                                                         │           game-lobby (Bun: rooms API + guest tokens)
-                                                        └─────────► game-worker-1..4 — ONE generic app
+                                                        └─────────► game-worker-1..5 — ONE generic app
                                                                     (apps/game-server, selected by GAME_ID env)
                                                                           │
                                                                     redis-state-engine (in-memory)

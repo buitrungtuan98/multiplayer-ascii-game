@@ -27,7 +27,7 @@ Service names match `docker-compose.yml`; ports and per-service details: [canoni
      ├─ cf-tunnel-1/2 (cloudflared)
      └─ nginx-gateway ── /            ──► home-app  (Next.js)
                      ├── /api-lobby/  ──► game-lobby (Bun: rooms API + tokens + lobby WS)
-                     └── /ws/<gameId>/──► game-worker-1..4 — ONE generic app (apps/game-server),
+                     └── /ws/<gameId>/──► game-worker-1..5 — ONE generic app (apps/game-server),
                                           each selecting its game via GAME_ID env
                               redis-state-engine (in-memory; --save "" --appendonly no)
 ```
@@ -92,9 +92,9 @@ Every game extends `BaseGameEngine<TState, TInput, TBalance>` (`packages/game-en
 
 **Regression gate:** every game pins golden-master hashes; the harness always double-runs on fresh instances and restarts onto a fresh engine from a snapshot mid-script — hidden instance state or unserialized RNG fails the suite. The legacy engines were deleted only after tick-for-tick parity suites proved each port (see git history).
 
-## 7. Bots and single-player — *Partial*
+## 7. Bots and single-player — *Implemented*
 
-Single-player is an ordinary room with bot seats ([docs/BOTS.md](./docs/BOTS.md)): `create-room` accepts `bots: [{difficulty}]`; bot seats join the roster at creation, count toward `minPlayersToStart`, and are polled per tick through the **same** validated input pipeline (PRNG per seat derived from the room seed — goldens hold with bots on or off). Implemented today: the framework end-to-end plus zombie's EASY "wanderer"; smarter per-game bots ship with each game's Phase-2 completion. `packages/game-simulator` provides headless determinism/liveness gates.
+Single-player is an ordinary room with bot seats ([docs/BOTS.md](./docs/BOTS.md)): `create-room` accepts `bots: [{difficulty}]` (the lobby form exposes it), bot seats join the roster at creation, count toward `minPlayersToStart`, and feed the **same** validated input pipeline as humans (PRNG per seat derived from the room seed — goldens hold with bots on or off). Realtime games poll `onTick` per tick; turn-based games drive `onTurn` via the runtime's think-delay scheduler (`ServerGameModule.currentTurnPlayerId`), with `SYS_TURN_TIMEOUT` as the backstop. Every completed title ships EASY→INSANE tiers (Uno planner, zombie/chicken wingmen, AoE 3-state RTS bot); difficulty is data in each manifest. `packages/game-simulator` provides headless determinism/liveness gates (10k-tick acceptance runs per title).
 
 ## 8. Data layer — *Implemented, policy per game*
 
@@ -110,7 +110,7 @@ One shared telemetry module (`server-runtime/src/telemetry.ts`) serves `/metrics
 
 ## 11. CI/CD — *Partial*
 
-- CI (`.github/workflows/ci-cd.yml`): `install → typecheck → lint → test → build → docgen --check` — every stage real. Tests span core-math, both SDKs, the runtime (fake-socket unit + real-WS integration), all four game packages (behavior + goldens), and the simulator gates. The honest Playwright smoke (`apps/web-portal/e2e`, data-testid selectors) runs locally with `E2E_STACK=1` against the dev stack; CI wiring is a 1.8 follow-up.
+- CI (`.github/workflows/ci-cd.yml`): `install → typecheck → lint → test → build → docgen --check` — every stage real. Tests span core-math, both SDKs, the runtime (fake-socket unit + real-WS integration), every game package (behavior + goldens + bots), and the simulator gates (incl. 10k-tick determinism runs). The honest Playwright smoke (`apps/web-portal/e2e`, data-testid selectors) runs locally with `E2E_STACK=1` against the dev stack; CI wiring is a 1.8 follow-up.
 - Deploys (`.github/workflows/deploy.yml`): still **Broken by design** — unpinned action, `git reset --hard` + rebuild on the VPS, no health gate or rollback (F-24). Hardening (SHA pinning, registry images, `--wait` health gates) is the remaining ROADMAP 1.8 work.
 
 ## 12. Security posture — *Implemented at the application layer*

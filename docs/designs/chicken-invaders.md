@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | **Planned** ([ENGINEERING_STANDARDS.md §10.2](../ENGINEERING_STANDARDS.md)) — first new title built on the [FOUNDATION.md](../FOUNDATION.md) framework; scheduled as [ROADMAP.md](../ROADMAP.md) item 2c |
+| **Status** | **Implemented** (2026-07-03, [ROADMAP.md](../ROADMAP.md) 2c) — built with `pnpm new-game` exactly as §6 demanded: one folder + scaffolder-inserted registry lines, zero new server code, ~1.1k LoC (on budget). Deltas: types live at `shared-types/src/games/chicken-invaders.ts` (subpath export); state field names differ slightly (see the package); drops/missiles per §3. The framework acceptance test **passed**. |
 | **Purpose** | Besides being a game: the framework's **acceptance test** — it must require ~1 folder + registry lines and zero new server code (§4) |
 | **Pattern** | This document establishes the per-game design-doc template (`docs/designs/<gameId>.md`) for future titles |
 
