@@ -35,6 +35,20 @@ rollout() { # $1 = tag being rolled out (for logs only; .env already carries it)
     && docker compose up -d --wait --no-build --wait-timeout "$WAIT_TIMEOUT"
 }
 
+diagnose() {
+  # Runs only on failure, straight into the CI log: a failed deploy carries its
+  # own evidence (ps + logs of every container that is not up-and-healthy) so
+  # nobody has to ssh in and ask "why" after the fact.
+  echo "--- state at failure ---"
+  docker compose ps -a
+  docker compose ps -a --format '{{.Name}}|{{.Status}}' \
+    | awk -F'|' '$2 ~ /unhealthy|health: starting|Restarting|Exited|Created/ {print $1}' \
+    | while read -r c; do
+        echo "--- logs: $c (last 25 lines) ---"
+        docker logs --tail 25 "$c" 2>&1 || true
+      done
+}
+
 set_tag "$TAG"
 if rollout "$TAG"; then
   echo "$TAG" > "$LAST_GOOD_FILE"
@@ -49,6 +63,7 @@ if rollout "$TAG"; then
 fi
 
 echo "deploy FAILED for $TAG" >&2
+diagnose >&2 || true
 if [ -s "$LAST_GOOD_FILE" ]; then
   PREV="$(cat "$LAST_GOOD_FILE")"
   echo "rolling back to last good tag: $PREV" >&2

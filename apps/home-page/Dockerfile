@@ -13,6 +13,9 @@ RUN pnpm --filter home-page build
 FROM node:20-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+# Next standalone binds to $HOSTNAME (Docker sets it to the container id) —
+# pin 0.0.0.0 or the localhost healthcheck can never pass.
+ENV HOSTNAME=0.0.0.0
 # next.config output:'standalone' + outputFileTracingRoot=repo root ⇒ the bundle
 # keeps the monorepo layout: server.js lives at apps/home-page/server.js.
 COPY --from=builder /repo/apps/home-page/.next/standalone ./
