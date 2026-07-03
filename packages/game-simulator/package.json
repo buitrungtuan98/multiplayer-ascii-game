@@ -1,0 +1,26 @@
+{
+  "name": "@ascii-game/game-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Headless bot-vs-bot simulation harness: determinism, liveness, and balance gates (never deployed)",
+  "main": "src/simulate.ts",
+  "scripts": {
+    "lint": "eslint src/",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "simulate": "bun run src/cli.ts"
+  },
+  "dependencies": {
+    "@ascii-game/shared-types": "workspace:*",
+    "@ascii-game/core-math": "workspace:*",
+    "@ascii-game/game-engine-sdk": "workspace:*",
+    "@ascii-game/game-zombie-invasion": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.4.0",
+    "@ascii-game/typescript-config": "workspace:*",
+    "eslint": "^8.57.0",
+    "@ascii-game/eslint-config": "workspace:*"
+  }
+}

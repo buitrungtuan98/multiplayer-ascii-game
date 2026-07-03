@@ -1,0 +1,99 @@
+import { FNV1a, PRNG } from "@ascii-game/core-math";
+import { canonicalSerialize, type ServerGameModule } from "@ascii-game/game-engine-sdk";
+import type {
+  BaseGameState, BaseInput, BotDifficulty, IBotController, RoomInitConfig, Seat, SysInput,
+} from "@ascii-game/shared-types";
+
+export interface SimulationOptions {
+  seed: number;
+  bots: BotDifficulty[];
+  ticks: number;
+  /** Fold the state hash into the replay hash every N ticks. */
+  hashEvery?: number;
+}
+
+export interface SimulationResult {
+  /** Rolling FNV-1a over periodic canonical state hashes — the replay fingerprint. */
+  replayHash: number;
+  finalPhase: string;
+  finalTick: number;
+  seats: number;
+}
+
+/**
+ * Headless bot-vs-bot simulation (docs/BOTS.md §3): the determinism gate (same seed →
+ * identical replayHash), the liveness gate (games must progress/terminate), and the
+ * raw material for balance reports. Bots run exactly as in the server runtime: same
+ * validateInput gate, PRNG per seat derived from the room seed.
+ */
+export function simulate<TState extends BaseGameState, TInput extends BaseInput, TBalance>(
+  module: ServerGameModule<TState, TInput, TBalance>,
+  opts: SimulationOptions,
+): SimulationResult {
+  const cfg = module.manifest.config;
+  const config: RoomInitConfig<TBalance> = {
+    roomId: "sim",
+    gameId: cfg.gameId,
+    maxPlayers: cfg.maxPlayers,
+    minPlayersToStart: cfg.minPlayersToStart,
+    seed: opts.seed,
+    balance: cfg.balance,
+    mapDimensions: cfg.mapDimensions,
+  };
+  const engine = module.createEngine(config);
+  let state = engine.initialize();
+
+  // Seat the bots, then start.
+  const joins: SysInput[] = opts.bots.map((difficulty, i) => ({
+    type: "SYS_JOIN",
+    playerId: `bot:sim:${i}`,
+    username: `BOT_${difficulty}_${i}`,
+    kind: "BOT",
+  }));
+  state = engine.update(state, [...joins, { type: "SYS_START", playerId: "bot:sim:0" }], 0);
+
+  const controllers: { c: IBotController<TState, TInput> | null; prng: PRNG; seat: Seat }[] =
+    opts.bots.map((difficulty, i) => {
+      const seat = state.seats.find(s => s.playerId === `bot:sim:${i}`)!;
+      return {
+        c: module.createBot ? module.createBot(seat, difficulty, config) : null,
+        prng: PRNG.fromState(
+          FNV1a.hash(new TextEncoder().encode(`${opts.seed}:bot:sim:${i}`).buffer as ArrayBuffer) || 1,
+        ),
+        seat,
+      };
+    });
+
+  const hashEvery = opts.hashEvery ?? 100;
+  let replayHash = 2166136261 >>> 0;
+  const fold = (h: number) => {
+    replayHash = (replayHash ^ h) >>> 0;
+    replayHash = Math.imul(replayHash, 16777619) >>> 0;
+  };
+
+  for (let tick = 1; tick <= opts.ticks; tick++) {
+    const inputs: TInput[] = [];
+    for (const bot of controllers) {
+      const outs = bot.c?.onTick?.(state, tick, bot.prng) ?? [];
+      for (const input of outs) {
+        input.playerId = bot.seat.playerId;
+        if (engine.validateInput({ playerId: bot.seat.playerId, username: "" }, input, state)) {
+          inputs.push(input);
+        }
+      }
+    }
+    state = engine.update(state, inputs, tick);
+    if (tick % hashEvery === 0) {
+      fold(FNV1a.hash(new TextEncoder().encode(canonicalSerialize(state)).buffer as ArrayBuffer));
+    }
+    if (state.phase === "FINISHED") break;
+  }
+
+  fold(FNV1a.hash(new TextEncoder().encode(canonicalSerialize(state)).buffer as ArrayBuffer));
+  return {
+    replayHash,
+    finalPhase: state.phase,
+    finalTick: state.tick,
+    seats: state.seats.length,
+  };
+}

@@ -2,5 +2,6 @@
   "name": "@ascii-game/typescript-config",
   "version": "1.0.0",
   "private": true,
-  "main": "base.json"
+  "main": "base.json",
+  "description": "Shared strict tsconfig base for every workspace"
 }

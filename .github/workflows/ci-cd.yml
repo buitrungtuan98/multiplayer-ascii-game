@@ -48,3 +48,6 @@ jobs:
 
     - name: Build
       run: pnpm build
+
+    - name: Docs drift check (docgen)
+      run: bun scripts/docgen.ts --check

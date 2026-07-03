@@ -16,24 +16,37 @@ Browser ──HTTPS/WSS──► Cloudflare Edge ──tunnel──► nginx-gat
 
 Full description: [ARCHITECTURE.md](./ARCHITECTURE.md).
 
+## Game catalog
+
+<!-- docgen:begin:game-catalog -->
+| Game | id | Type | Tick | Players | Bots | Status |
+|---|---|---|---|---|---|---|
+| Zombie Invasion CO-OP | `zombie-invasion` | LOCKSTEP_REALTIME | 30 | 1–4 | EASY | Partial |
+| Terminal UNO | `uno` | TURN_BASED | event | 2–10 | — | Partial |
+| Age of Empires 1 ASCII Edition | `aoe-1` | LOCKSTEP_REALTIME | 15 | 1–8 | — | Partial |
+| StarCraft ASCII Edition | `starcraft-1` | LOCKSTEP_REALTIME | 15 | 1–8 | — | Partial |
+<!-- docgen:end:game-catalog -->
+
 ## Services and ports
 
 **This table is the canonical source for service names and ports.** Other docs link here; the compose service definitions live in [`docker-compose.yml`](./docker-compose.yml).
 
+<!-- docgen:begin:service-table -->
 | Service (compose name) | Role | Port | Runtime |
 |---|---|---|---|
 | `home-app` | Landing site (`/`, `/about`) | 3000 | Next.js 14 |
-| — (dev only) `web-portal` | Game client (`/lobby/[gameId]`, `/join/[roomCode]`) | 3001 | Next.js 14 |
-| `game-lobby` | Room create/list API + lobby WebSocket | 8080 | Bun |
-| `game-worker-1` | Uno worker (`uno`) | 8081 | Bun |
-| `game-worker-2` | Zombie Invasion worker (`zombie-invasion`) | 8082 | Bun |
-| `game-worker-3` | Age of Empires worker (`aoe-1`) | 8083 | Bun |
-| `game-worker-4` | StarCraft worker (`starcraft-1`) | 8084 | Bun |
+| — (dev only) `web-portal` | Game client (`/lobby/[gameId]`, `/play/[roomCode]`) | 3001 | Next.js 14 |
+| `game-lobby` | Room create/join API + lobby WebSocket | 8080 | Bun |
+| `game-worker-1` | Generic worker (`GAME_ID=uno`) | 8081 | Bun |
+| `game-worker-2` | Generic worker (`GAME_ID=zombie-invasion`) | 8082 | Bun |
+| `game-worker-3` | Generic worker (`GAME_ID=aoe-1`) | 8083 | Bun |
+| `game-worker-4` | Generic worker (`GAME_ID=starcraft-1`) | 8084 | Bun |
 | `redis-state-engine` | Room metadata + state (no persistence) | 6379 | Redis (alpine) |
 | `nginx-gateway` | Reverse proxy / WS routing | 80 (internal) | nginx |
 | `cf-tunnel-1/2` | Cloudflare Tunnel daemons | — | cloudflared |
+<!-- docgen:end:service-table -->
 
-Game IDs in parentheses are the keys of `GlobalGameRegistry` in [`packages/game-configs/src/index.ts`](./packages/game-configs/src/index.ts) — the canonical source for tick rates, player caps, and balance values.
+Game ids are the keys of `ManifestRegistry` in [`packages/game-configs/src/registry.ts`](./packages/game-configs/src/registry.ts), aggregated from each game's manifest — the canonical source for tick rates, player caps, and balance values (rendered into [docs/GAMES.md](./docs/GAMES.md) by docgen).
 
 ## Quickstart
 
