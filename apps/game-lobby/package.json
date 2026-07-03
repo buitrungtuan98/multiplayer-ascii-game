@@ -10,7 +10,9 @@
   "dependencies": {
     "@ascii-game/shared-types": "workspace:*",
     "@ascii-game/game-configs": "workspace:*",
-    "ioredis": "^5.3.2"
+    "ioredis": "^5.3.2",
+    "@ascii-game/server-runtime": "workspace:*",
+    "@ascii-game/game-zombie-invasion": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "latest",
