@@ -17,8 +17,12 @@ import { canonicalSerialize } from "./serialize";
  * is allowed. Enforcement is mechanical: the golden harness always double-runs on
  * fresh instances and round-trips serialization mid-script.
  */
-export abstract class BaseGameEngine<TState extends BaseGameState, TInput extends BaseInput> {
-  constructor(protected readonly config: RoomInitConfig<never> | RoomInitConfig<Record<string, unknown>>) {}
+export abstract class BaseGameEngine<
+  TState extends BaseGameState,
+  TInput extends BaseInput,
+  TBalance = Record<string, number>,
+> {
+  constructor(protected readonly config: RoomInitConfig<TBalance>) {}
 
   public initialize(): TState {
     const rng = new PRNG(this.config.seed);

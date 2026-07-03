@@ -26,7 +26,7 @@ export interface GoldenResult {
  * purity contract for free: double-run + mid-script round-trip.
  */
 export function runGolden<TState extends BaseGameState, TInput extends BaseInput, TBalance>(
-  createEngine: (config: RoomInitConfig<TBalance>) => BaseGameEngine<TState, TInput>,
+  createEngine: (config: RoomInitConfig<TBalance>) => BaseGameEngine<TState, TInput, TBalance>,
   config: RoomInitConfig<TBalance>,
   script: GoldenScript<TInput>,
 ): GoldenResult {
@@ -41,7 +41,7 @@ export function runGolden<TState extends BaseGameState, TInput extends BaseInput
 }
 
 function replay<TState extends BaseGameState, TInput extends BaseInput, TBalance>(
-  createEngine: (config: RoomInitConfig<TBalance>) => BaseGameEngine<TState, TInput>,
+  createEngine: (config: RoomInitConfig<TBalance>) => BaseGameEngine<TState, TInput, TBalance>,
   config: RoomInitConfig<TBalance>,
   script: GoldenScript<TInput>,
   roundTripMidway: boolean,

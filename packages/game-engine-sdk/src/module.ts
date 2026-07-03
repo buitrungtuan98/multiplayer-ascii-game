@@ -15,7 +15,7 @@ export interface ServerGameModule<
   TBalance = Record<string, number>,
 > {
   manifest: GameManifest<TBalance>;
-  createEngine(config: RoomInitConfig<TBalance>): BaseGameEngine<TState, TInput>;
+  createEngine(config: RoomInitConfig<TBalance>): BaseGameEngine<TState, TInput, TBalance>;
   /** Validates the INPUT frame payload before it reaches the engine (F-13). */
   inputSchema: ZodType<TInput>;
   /** Bot seam (docs/BOTS.md): colocated at src/bot.ts, wired here. */

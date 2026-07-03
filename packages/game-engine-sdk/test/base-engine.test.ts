@@ -11,7 +11,7 @@ interface StubState extends BaseGameState {
 type StubInput = BaseInput & { type: "BUMP" };
 type StubBalance = { bumpValue: number };
 
-class StubEngine extends BaseGameEngine<StubState, StubInput> {
+class StubEngine extends BaseGameEngine<StubState, StubInput, StubBalance> {
   protected initState(_rng: PRNG): Omit<StubState, keyof BaseGameState> {
     return { scores: {} };
   }
@@ -23,7 +23,7 @@ class StubEngine extends BaseGameEngine<StubState, StubInput> {
   }
   protected reduce(state: StubState, inputs: StubInput[], _tick: number, rng: PRNG): StubState {
     for (const input of inputs) {
-      state.scores[input.playerId] += (this.config.balance as StubBalance).bumpValue + rng.rangeFixed(0, 4);
+      state.scores[input.playerId] += this.config.balance.bumpValue + rng.rangeFixed(0, 4);
     }
     return state;
   }

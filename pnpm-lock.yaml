@@ -481,6 +481,40 @@ importers:
         specifier: ^5.4.0
         version: 5.9.3
 
+  packages/games/zombie-invasion:
+    dependencies:
+      '@ascii-game/core-math':
+        specifier: workspace:*
+        version: link:../../core-math
+      '@ascii-game/game-engine-sdk':
+        specifier: workspace:*
+        version: link:../../game-engine-sdk
+      '@ascii-game/shared-types':
+        specifier: workspace:*
+        version: link:../../shared-types
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      '@ascii-game/eslint-config':
+        specifier: workspace:*
+        version: link:../../eslint-config
+      '@ascii-game/game-logic-zombie':
+        specifier: workspace:*
+        version: link:../../game-logic-zombie
+      '@ascii-game/typescript-config':
+        specifier: workspace:*
+        version: link:../../typescript-config
+      '@types/bun':
+        specifier: latest
+        version: 1.3.14
+      eslint:
+        specifier: ^8.57.0
+        version: 8.57.1
+      typescript:
+        specifier: ^5.4.0
+        version: 5.9.3
+
   packages/lockstep-engine:
     devDependencies:
       '@ascii-game/eslint-config':
