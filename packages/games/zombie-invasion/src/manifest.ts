@@ -71,8 +71,8 @@ export const manifest: GameManifest<ZombieBalance> = {
       + "flow-field pathfinding. Waves spawn from the map edges and grow bigger and tougher; "
       + "a downed hero spectates; a team wipe ends the run. Score is the goal.",
     controls: [
-      { input: "WASD / Arrow keys", action: "Move your hero" },
-      { input: "Mouse click", action: "Shoot at the clicked spot (snaps to a nearby zombie)" },
+      { input: "WASD / phím mũi tên", action: "Di chuyển nhân vật" },
+      { input: "Click / chạm vào màn chơi", action: "Bắn vào vị trí đó (tự nhắm zombie gần nhất)" },
     ],
     status: "Implemented",
   },

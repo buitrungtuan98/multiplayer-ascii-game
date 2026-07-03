@@ -60,7 +60,8 @@ export const scClient: ClientGameModule<ScStateV2, ScClientInput> = {
       }
       ctx2d.fillStyle = entity.ownerId === rc.localPlayerId ? "#33FF33" : "#FF3333";
       ctx2d.font = '10px "JetBrains Mono"';
-      ctx2d.fillText(`[${entity.kind}]`, tmp.x, tmp.y - 10);
+      const kindVi: Record<string, string> = { BASE: "CĂN CỨ", MARINE: "LÍNH", MUTALISK: "MUTALISK" };
+      ctx2d.fillText(`[${kindVi[entity.kind] ?? entity.kind}]`, tmp.x, tmp.y - 10);
     }
   },
 

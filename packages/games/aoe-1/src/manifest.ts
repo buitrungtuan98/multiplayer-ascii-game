@@ -78,11 +78,11 @@ export const manifest: GameManifest<AoeBalance> = {
       + "train villagers and clubmen, armies fight with range/cooldown combat, and losing "
       + "your Town Center eliminates you — last player standing wins.",
     controls: [
-      { input: "Click own unit", action: "Select it" },
-      { input: "Click a tree (villager selected)", action: "Gather wood" },
-      { input: "Click an enemy (unit selected)", action: "Attack it" },
-      { input: "Click ground (unit selected)", action: "Move there" },
-      { input: "V / C", action: "Train a villager / clubman at your Town Center" },
+      { input: "Click quân của mình", action: "Chọn quân đó" },
+      { input: "Click cây (đang chọn dân)", action: "Chặt gỗ" },
+      { input: "Click quân địch (đang chọn quân)", action: "Tấn công" },
+      { input: "Click nền đất (đang chọn quân)", action: "Di chuyển tới đó" },
+      { input: "V / C", action: "Tạo dân / tạo lính tại Nhà Chính" },
     ],
     status: "Implemented",
   },

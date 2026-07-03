@@ -11,6 +11,8 @@ const tmp = new Vector2();
 
 export const aoeClient: ClientGameModule<AoeStateV2, AoeClientInput> = {
   manifest,
+  // Select/move/gather/attack are all taps; only training needs buttons.
+  touchControls: { buttons: [{ label: 'DÂN [V]', key: 'v' }, { label: 'LÍNH [C]', key: 'c' }] },
 
   createCamera(): Camera {
     // The legacy join page's hardcoded camX=400 / camY=100 become the ISO offsets.
@@ -53,7 +55,12 @@ export const aoeClient: ClientGameModule<AoeStateV2, AoeClientInput> = {
         ctx2d.fillStyle = "#FF3333";       // enemy
       }
       ctx2d.font = '10px "JetBrains Mono"';
-      const label = entity.kind === "TREE" ? `[WOOD ${entity.hp}]` : `[${entity.kind} ${entity.hp}]`;
+      const kindVi: Record<string, string> = {
+        TREE: "CÂY", VILLAGER: "DÂN", CLUBMAN: "LÍNH", TOWN_CENTER: "NHÀ CHÍNH",
+      };
+      const label = entity.kind === "TREE"
+        ? `[GỖ ${entity.hp}]`
+        : `[${kindVi[entity.kind] ?? entity.kind} ${entity.hp}]`;
       ctx2d.fillText(label, tmp.x, tmp.y - 10);
     }
 
@@ -63,10 +70,11 @@ export const aoeClient: ClientGameModule<AoeStateV2, AoeClientInput> = {
     ctx2d.fillStyle = "#33FF33";
     ctx2d.font = '13px "JetBrains Mono"';
     if (stock) {
+      const unitVi = job?.unit === "VILLAGER" ? "DÂN" : "LÍNH";
       const training = job
-        ? `  TRAINING ${job.unit} (${Math.max(0, Math.ceil((job.readyAtTick - target.tick) / manifest.config.tickRateHz))}s)`
-        : "  [V] villager · [C] clubman";
-      ctx2d.fillText(`WOOD ${stock.wood}  FOOD ${stock.food}${training}`, 20, 22);
+        ? `  ĐANG TẠO ${unitVi} (${Math.max(0, Math.ceil((job.readyAtTick - target.tick) / manifest.config.tickRateHz))}s)`
+        : "  [V] tạo dân · [C] tạo lính";
+      ctx2d.fillText(`GỖ ${stock.wood}  LƯƠNG ${stock.food}${training}`, 20, 22);
     }
 
     // Banners.
@@ -75,11 +83,11 @@ export const aoeClient: ClientGameModule<AoeStateV2, AoeClientInput> = {
     if (target.winnerId) {
       ctx2d.fillStyle = "#FFFF33";
       ctx2d.font = '22px "JetBrains Mono"';
-      ctx2d.fillText(`VICTORY: ${nameOf(target.winnerId)}`, width / 2 - 130, 60);
+      ctx2d.fillText(`CHIẾN THẮNG: ${nameOf(target.winnerId)}`, width / 2 - 140, 60);
     } else if (target.eliminated.includes(localPlayerId)) {
       ctx2d.fillStyle = "#FF3333";
       ctx2d.font = '16px "JetBrains Mono"';
-      ctx2d.fillText("TOWN CENTER LOST — SPECTATING", width / 2 - 150, 60);
+      ctx2d.fillText("MẤT NHÀ CHÍNH — ĐANG XEM TRẬN", width / 2 - 150, 60);
     }
   },
 

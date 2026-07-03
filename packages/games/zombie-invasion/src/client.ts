@@ -12,6 +12,7 @@ const tmp2 = new Vector2();
 
 export const zombieClient: ClientGameModule<ZombieStateV2, ZombieClientInput> = {
   manifest,
+  touchControls: { dpad: true }, // shooting is already tap-on-canvas
 
   createCamera(canvasWidth: number, canvasHeight: number): Camera {
     // Map is 100×100 units; ~6 px/unit fills an 800×600 canvas with margins.
@@ -63,23 +64,23 @@ export const zombieClient: ClientGameModule<ZombieStateV2, ZombieClientInput> = 
     ctx2d.fillStyle = "#33FF33";
     ctx2d.font = '14px "JetBrains Mono"';
     const grace = target.graceUntilTick > 0
-      ? `  NEXT WAVE IN ${Math.max(0, Math.ceil((target.graceUntilTick - target.tick) / manifest.config.tickRateHz))}s`
+      ? `  ĐỢT MỚI SAU ${Math.max(0, Math.ceil((target.graceUntilTick - target.tick) / manifest.config.tickRateHz))}s`
       : "";
-    ctx2d.fillText(`WAVE ${target.wave}  SCORE ${target.score}${grace}`, 20, 22);
+    ctx2d.fillText(`ĐỢT ${target.wave}  ĐIỂM ${target.score}${grace}`, 20, 22);
     const myKills = target.kills[localPlayerId] ?? 0;
     ctx2d.font = '11px "JetBrains Mono"';
-    ctx2d.fillText(`KILLS: ${myKills}`, 20, 40);
+    ctx2d.fillText(`HẠ: ${myKills}`, 20, 40);
 
     // Spectate / game-over banners.
     const me = target.entities.find(e => e.kind === "HERO" && e.id === localPlayerId);
     if (target.phase === "FINISHED") {
       ctx2d.fillStyle = "#FF3333";
       ctx2d.font = '22px "JetBrains Mono"';
-      ctx2d.fillText(`TEAM WIPED — WAVE ${target.wave}, SCORE ${target.score}`, width / 2 - 220, 60);
+      ctx2d.fillText(`CẢ ĐỘI GỤC NGÃ — ĐỢT ${target.wave}, ĐIỂM ${target.score}`, width / 2 - 240, 60);
     } else if (me?.state === "DEAD") {
       ctx2d.fillStyle = "#FF3333";
       ctx2d.font = '16px "JetBrains Mono"';
-      ctx2d.fillText("YOU DIED — SPECTATING", width / 2 - 110, 60);
+      ctx2d.fillText("BẠN ĐÃ GỤC — ĐANG XEM TRẬN", width / 2 - 130, 60);
     }
   },
 

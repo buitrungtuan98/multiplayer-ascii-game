@@ -91,9 +91,9 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
       + "SWAY/WHEEL/DIVE patterns, eggs rain down, drops upgrade your gun, and a boss "
       + "arrives every 5th wave. Endless co-op waves — shared defeat, score is the goal.",
     controls: [
-      { input: "A/D or ←/→", action: "Move your ship" },
-      { input: "Space (or click)", action: "Fire" },
-      { input: "M", action: "Launch a missile (clears eggs, blasts the screen)" },
+      { input: "A/D hoặc ←/→", action: "Di chuyển tàu" },
+      { input: "Space (hoặc click/chạm)", action: "Bắn" },
+      { input: "M", action: "Phóng tên lửa (quét sạch trứng, nổ toàn màn hình)" },
     ],
     status: "Implemented",
   },

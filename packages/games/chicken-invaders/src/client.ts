@@ -15,6 +15,10 @@ const BAL = manifest.config.balance;
 
 export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV2, ChickenInvadersClientInput> = {
   manifest,
+  touchControls: {
+    dpad: true, // only left/right map to inputs; up/down are no-ops here
+    buttons: [{ label: 'BẮN', key: ' ' }, { label: 'TÊN LỬA', key: 'm' }],
+  },
 
   createCamera(canvasWidth: number, canvasHeight: number): Camera {
     // 80×50 map: fit by height, center horizontally.
@@ -78,13 +82,13 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV2, Chi
     ctx2d.fillStyle = "#33FF33";
     ctx2d.font = '14px "JetBrains Mono"';
     const grace = target.wave.graceUntilTick > 0
-      ? `  NEXT WAVE IN ${Math.max(0, Math.ceil((target.wave.graceUntilTick - target.tick) / manifest.config.tickRateHz))}s`
+      ? `  ĐỢT MỚI SAU ${Math.max(0, Math.ceil((target.wave.graceUntilTick - target.tick) / manifest.config.tickRateHz))}s`
       : "";
-    ctx2d.fillText(`WAVE ${target.wave.index}${target.boss ? " — BOSS" : ""}${grace}`, 20, 22);
+    ctx2d.fillText(`ĐỢT ${target.wave.index}${target.boss ? " — TRÙM" : ""}${grace}`, 20, 22);
     if (me) {
       ctx2d.font = '11px "JetBrains Mono"';
       ctx2d.fillText(
-        `SCORE ${me.score}  LIVES ${"♥".repeat(Math.max(0, me.lives))}  GUN L${me.weaponLevel}  MISSILES ${me.missiles}`,
+        `ĐIỂM ${me.score}  MẠNG ${"♥".repeat(Math.max(0, me.lives))}  SÚNG C${me.weaponLevel}  TÊN LỬA ${me.missiles}`,
         20, 40,
       );
     }
@@ -94,11 +98,11 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV2, Chi
       const total = target.players.reduce((sum, p) => sum + p.score, 0);
       ctx2d.fillStyle = "#FF3333";
       ctx2d.font = '22px "JetBrains Mono"';
-      ctx2d.fillText(`FLEET DOWN — WAVE ${target.wave.index}, TEAM SCORE ${total}`, width / 2 - 240, 70);
+      ctx2d.fillText(`HẠM ĐỘI TAN VỠ — ĐỢT ${target.wave.index}, ĐIỂM ĐỘI ${total}`, width / 2 - 240, 70);
     } else if (me && me.lives <= 0) {
       ctx2d.fillStyle = "#FF3333";
       ctx2d.font = '16px "JetBrains Mono"';
-      ctx2d.fillText("SHIP LOST — SPECTATING", width / 2 - 110, 70);
+      ctx2d.fillText("MẤT TÀU — ĐANG XEM TRẬN", width / 2 - 120, 70);
     }
   },
 
