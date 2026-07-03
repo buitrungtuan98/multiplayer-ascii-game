@@ -32,7 +32,9 @@ export const aoeClient: ClientGameModule<AoeStateV2, AoeClientInput> = {
   },
 
   renderFrame(rc: RenderContext<AoeStateV2>): void {
-    const { renderer, ctx2d, prev, target, tLerp, camera } = rc;
+    const { renderer, ctx2d, prev, target, tLerp, camera, localPlayerId } = rc;
+    const width = ctx2d.canvas.width;
+
     for (const entity of target.entities) {
       const pos = interpolateEntity(prev.entities, entity, tLerp);
       camera.toScreen(pos.x, pos.y, tmp);
@@ -43,51 +45,98 @@ export const aoeClient: ClientGameModule<AoeStateV2, AoeClientInput> = {
         ctx2d.strokeRect(tmp.x, tmp.y, 40, 40);
       }
 
-      if (entity.ownerId === rc.localPlayerId) {
+      if (entity.ownerId === localPlayerId) {
         ctx2d.fillStyle = "#33FF33";       // own units
       } else if (entity.ownerId === null) {
-        ctx2d.fillStyle = "#00AA00";       // neutral (trees)
+        ctx2d.fillStyle = "#00AA00";       // neutral (trees: label = wood left)
       } else {
         ctx2d.fillStyle = "#FF3333";       // enemy
       }
       ctx2d.font = '10px "JetBrains Mono"';
-      ctx2d.fillText(`[${entity.kind}]`, tmp.x, tmp.y - 10);
+      const label = entity.kind === "TREE" ? `[WOOD ${entity.hp}]` : `[${entity.kind} ${entity.hp}]`;
+      ctx2d.fillText(label, tmp.x, tmp.y - 10);
+    }
+
+    // HUD: stockpile + production.
+    const stock = target.resources[localPlayerId];
+    const job = target.production[localPlayerId];
+    ctx2d.fillStyle = "#33FF33";
+    ctx2d.font = '13px "JetBrains Mono"';
+    if (stock) {
+      const training = job
+        ? `  TRAINING ${job.unit} (${Math.max(0, Math.ceil((job.readyAtTick - target.tick) / manifest.config.tickRateHz))}s)`
+        : "  [V] villager · [C] clubman";
+      ctx2d.fillText(`WOOD ${stock.wood}  FOOD ${stock.food}${training}`, 20, 22);
+    }
+
+    // Banners.
+    const nameOf = (playerId: string): string =>
+      target.seats.find(s => s.playerId === playerId)?.username ?? playerId;
+    if (target.winnerId) {
+      ctx2d.fillStyle = "#FFFF33";
+      ctx2d.font = '22px "JetBrains Mono"';
+      ctx2d.fillText(`VICTORY: ${nameOf(target.winnerId)}`, width / 2 - 130, 60);
+    } else if (target.eliminated.includes(localPlayerId)) {
+      ctx2d.fillStyle = "#FF3333";
+      ctx2d.font = '16px "JetBrains Mono"';
+      ctx2d.fillText("TOWN CENTER LOST — SPECTATING", width / 2 - 150, 60);
     }
   },
 
   mapPointer(ev: { x: number; y: number; button: number }, rc: RenderContext<AoeStateV2>): AoeClientInput | null {
-    const { camera } = rc;
+    const { camera, target, localPlayerId } = rc;
 
-    // A unit is selected: this click is a move order onto the ground.
-    if (rc.selection.id) {
-      camera.toGrid(ev.x, ev.y, tmp);
-      const input: AoeClientInput = {
-        type: "MOVE_ENTITY",
-        playerId: rc.localPlayerId,
-        entityId: rc.selection.id,
-        targetX: tmp.x,
-        targetY: tmp.y,
-      };
-      rc.selection.id = null;
-      return input;
-    }
-
-    // No selection: hit-test entities (40×40 screen box), own units only —
-    // exactly the legacy click loop (a hit on a foreign unit keeps scanning).
-    for (const entity of rc.target.entities) {
+    // Hit-test entities first (40×40 screen box) — the click may be an order target.
+    let clicked: AoeStateV2["entities"][number] | null = null;
+    for (const entity of target.entities) {
       camera.toScreen(entity.x, entity.y, tmp);
       if (ev.x >= tmp.x && ev.x <= tmp.x + 40 && ev.y >= tmp.y && ev.y <= tmp.y + 40) {
-        if (entity.ownerId === rc.localPlayerId) {
-          rc.selection.id = entity.id;
-          return null;
-        }
+        clicked = entity;
+        break;
       }
     }
-    rc.selection.id = null;
+
+    if (rc.selection.id) {
+      const selectedId = rc.selection.id;
+      const selected = target.entities.find(e => e.id === selectedId);
+      if (!selected || selected.ownerId !== localPlayerId) {
+        rc.selection.id = null;
+        return null;
+      }
+      if (clicked && clicked.kind === "TREE" && selected.kind === "VILLAGER") {
+        rc.selection.id = null;
+        return { type: "GATHER", playerId: localPlayerId, entityId: selectedId, resourceId: clicked.id };
+      }
+      if (clicked && clicked.ownerId && clicked.ownerId !== localPlayerId) {
+        rc.selection.id = null;
+        return { type: "ATTACK_ENTITY", playerId: localPlayerId, entityId: selectedId, targetId: clicked.id };
+      }
+      if (clicked && clicked.ownerId === localPlayerId) {
+        rc.selection.id = clicked.id; // switch selection
+        return null;
+      }
+      // Ground: move order.
+      camera.toGrid(ev.x, ev.y, tmp);
+      rc.selection.id = null;
+      return {
+        type: "MOVE_ENTITY", playerId: localPlayerId, entityId: selectedId,
+        targetX: tmp.x, targetY: tmp.y,
+      };
+    }
+
+    // No selection yet: select an own unit.
+    if (clicked && clicked.ownerId === localPlayerId) {
+      rc.selection.id = clicked.id;
+    } else {
+      rc.selection.id = null;
+    }
     return null;
   },
 
-  mapKey(): AoeClientInput | null {
-    return null; // mouse-only controls
+  mapKey(ev: { key: string; repeat: boolean }, rc: RenderContext<AoeStateV2>): AoeClientInput | null {
+    if (ev.repeat) return null;
+    if (ev.key === "v") return { type: "TRAIN", playerId: rc.localPlayerId, unit: "VILLAGER" };
+    if (ev.key === "c") return { type: "TRAIN", playerId: rc.localPlayerId, unit: "CLUBMAN" };
+    return null;
   },
 };

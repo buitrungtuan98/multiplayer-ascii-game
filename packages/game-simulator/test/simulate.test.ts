@@ -1,9 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { PRNG } from "@ascii-game/core-math";
+import { aoeServer } from "@ascii-game/game-aoe-1/engine";
 import { chickenInvadersServer } from "@ascii-game/game-chicken-invaders/engine";
 import { unoServer } from "@ascii-game/game-uno/engine";
 import { zombieServer } from "@ascii-game/game-zombie-invasion/engine";
 import { simulate } from "../src/simulate";
+
+describe("simulator gates (aoe rts loop, ROADMAP 2d)", () => {
+  test("determinism + terminal state: INSANE vs EASY razes a Town Center", () => {
+    const a = simulate(aoeServer, { seed: 3, bots: ["INSANE", "EASY"], ticks: 10_000 });
+    const b = simulate(aoeServer, { seed: 3, bots: ["INSANE", "EASY"], ticks: 10_000 });
+    expect(a.replayHash).toBe(b.replayHash);
+    expect(a.finalPhase).toBe("FINISHED"); // the loop closes: someone wins
+  }, 60_000);
+});
 
 describe("simulator gates (chicken invaders — new title, ROADMAP 2c)", () => {
   test("determinism + liveness: 10k-tick wingman run, stable replay hash", () => {

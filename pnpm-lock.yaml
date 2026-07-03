@@ -369,6 +369,9 @@ importers:
       '@ascii-game/core-math':
         specifier: workspace:*
         version: link:../core-math
+      '@ascii-game/game-aoe-1':
+        specifier: workspace:*
+        version: link:../games/aoe-1
       '@ascii-game/game-chicken-invaders':
         specifier: workspace:*
         version: link:../games/chicken-invaders

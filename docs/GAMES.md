@@ -80,14 +80,14 @@
 
 ## Age of Empires 1 ASCII Edition (`aoe-1`)
 
-**Status:** Partial — ASCII RTS: each player gets a Town Center and villagers on an isometric map dotted with trees. Select and move units; gathering and combat are roadmap (2d).
+**Status:** Implemented — ASCII RTS with the full minimal loop: villagers chop trees for wood, Town Centers train villagers and clubmen, armies fight with range/cooldown combat, and losing your Town Center eliminates you — last player standing wins.
 
 | | |
 |---|---|
 | Type | LOCKSTEP_REALTIME |
 | Tick rate | 15 Hz |
 | Players | 1–8 |
-| Bots | not supported yet |
+| Bots | up to 7 (EASY, MEDIUM, HARD, INSANE) |
 | Map | 20000×20000 (fixed-point) |
 | Persistence | EPHEMERAL |
 
@@ -96,7 +96,10 @@
 | Input | Action |
 |---|---|
 | Click own unit | Select it |
-| Click ground | Move the selected unit there |
+| Click a tree (villager selected) | Gather wood |
+| Click an enemy (unit selected) | Attack it |
+| Click ground (unit selected) | Move there |
+| V / C | Train a villager / clubman at your Town Center |
 
 **Balance** *(source: `packages/games/aoe-1/src/manifest.ts`)*
 
@@ -106,11 +109,27 @@
 | `villagerHp` | `25` |
 | `townCenterHp` | `600` |
 | `treeCount` | `20` |
-| `treeHp` | `50` |
 | `treeWood` | `100` |
 | `startWood` | `200` |
 | `startFood` | `200` |
 | `moveSpeedFixed` | `150` |
+| `gatherIntervalTicks` | `15` |
+| `gatherAmount` | `5` |
+| `gatherRangeFixed` | `800` |
+| `villagerCostFood` | `50` |
+| `clubmanCostFood` | `0` |
+| `clubmanCostWood` | `40` |
+| `villagerBuildTicks` | `60` |
+| `clubmanBuildTicks` | `90` |
+| `tcSpawnOffsetFixed` | `1500` |
+| `clubmanHp` | `50` |
+| `clubmanDamage` | `5` |
+| `villagerDamage` | `2` |
+| `attackRangeFixed` | `900` |
+| `attackCooldownTicks` | `15` |
+| `botVillagerTargetByTier` | `[4,5,6,7]` |
+| `botArmyTargetByTier` | `[2,3,5,8]` |
+| `botAttackTickByTier` | `[1200,900,600,300]` |
 
 ## StarCraft ASCII Edition (`starcraft-1`)
 

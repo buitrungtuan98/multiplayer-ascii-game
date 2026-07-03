@@ -16,7 +16,8 @@
     "@ascii-game/game-engine-sdk": "workspace:*",
     "@ascii-game/game-zombie-invasion": "workspace:*",
     "@ascii-game/game-uno": "workspace:*",
-    "@ascii-game/game-chicken-invaders": "workspace:*"
+    "@ascii-game/game-chicken-invaders": "workspace:*",
+    "@ascii-game/game-aoe-1": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "latest",
