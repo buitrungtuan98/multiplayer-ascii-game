@@ -16,7 +16,11 @@ env:
 
 jobs:
   build-push:
-    runs-on: ubuntu-latest
+    # The VPS is linux/arm64 — build natively on GitHub's arm64 runners (free for
+    # public repos) so the pushed images match the host. amd64 machines use the
+    # compose `build:` sections locally; add a matrix + manifest stitch only if an
+    # amd64 deploy target ever appears.
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
       packages: write
