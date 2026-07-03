@@ -30,6 +30,8 @@ Deploy pipeline GitHub secrets (names only, values never in the repo) — **the 
 
 Each deploy rewrites the VPS `.env` from these secrets and `infra/scripts/deploy.sh` appends the `TAG=` line — see `.github/workflows/deploy.yml`.
 
+**Uptime monitoring (one-time, free):** point UptimeRobot / healthchecks.io at `https://<domain>/healthz-gateway` (nginx self-check; any worker outage also surfaces as gameplay errors, but this catches the edge dying). **Bandwidth/latency check:** `bun infra/scripts/load-probe.ts` against the dev stack — record findings in the ROADMAP 2g row.
+
 ## Running
 
 See the [README quickstart](./README.md#quickstart) for the three-terminal dev flow, `start_app.sh`, and `docker compose up`. Canonical ports: [README service table](./README.md#services-and-ports).
