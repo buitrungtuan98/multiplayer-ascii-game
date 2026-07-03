@@ -16,7 +16,21 @@ cp .env.example .env
 
 `.env.example` lists every variable the system reads, with placeholders — it is the canonical list. In dev, all variables are optional: the portal defaults to `localhost:8080` for the lobby (F-04 fixed), servers default to local Redis, and `GUEST_TOKEN_SECRET` falls back to a dev-only value (it is **required** in production — token issuance and verification refuse to run without it). Workers select their game via `GAME_ID` (a `ManifestRegistry` key).
 
-Deploy pipeline GitHub secrets (names only, values never in the repo): `SERVER_HOST`, `SERVER_USER`, `SSH_PRIVATE_KEY`, and optionally `SERVER_PORT` (custom sshd port — unset defaults to 22) and `SERVER_HOST_KEY` (the server's public host key — set it to avoid trust-on-first-scan; **with a custom port the entry must use the `[host]:port ssh-ed25519 AAAA…` form**, exactly as `ssh-keyscan -p <port> -H <host>` prints it). One-time VPS setup: `docker login ghcr.io` with a `read:packages` token, and `CF_TUNNEL_TOKEN_1/2` + `GUEST_TOKEN_SECRET` in the app dir's `.env` (the deploy script only manages the `TAG=` line — see `infra/scripts/deploy.sh`).
+Deploy pipeline GitHub secrets (names only, values never in the repo) — **the single source of truth; nothing is hand-managed on the VPS**:
+
+| Secret | Required | Purpose |
+|---|---|---|
+| `SERVER_HOST` / `SERVER_USER` / `SSH_PRIVATE_KEY` | yes | ssh target + key |
+| `SERVER_PORT` | no (default 22) | custom sshd port |
+| `SERVER_HOST_KEY` | no | pinned host key (avoids trust-on-first-scan); **with a custom port use the `[host]:port ssh-ed25519 AAAA…` form**, exactly as `ssh-keyscan -p <port> -H <host>` prints it |
+| `GUEST_TOKEN_SECRET` | yes | HMAC secret — the deploy fails fast if unset |
+| `CF_TUNNEL_TOKEN_1` / `CF_TUNNEL_TOKEN_2` | yes for the tunnel | cloudflared tokens |
+| `PUBLIC_ORIGIN` / `CORS_ORIGINS` | yes | public https origin (wsUrl scheme + CORS allowlist) |
+| `GHCR_PULL_TOKEN` | no | `read:packages` PAT; the workflow logs the VPS into GHCR with it (leave unset if the packages are public) |
+
+Each deploy rewrites the VPS `.env` from these secrets and `infra/scripts/deploy.sh` appends the `TAG=` line — see `.github/workflows/deploy.yml`.
+
+**Uptime monitoring (one-time, free):** point UptimeRobot / healthchecks.io at `https://<domain>/healthz-gateway` (nginx self-check; any worker outage also surfaces as gameplay errors, but this catches the edge dying). **Bandwidth/latency check:** `bun infra/scripts/load-probe.ts` against the dev stack — record findings in the ROADMAP 2g row.
 
 ## Running
 

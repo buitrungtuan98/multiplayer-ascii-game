@@ -86,9 +86,30 @@ Goal: each title becomes a *complete* game on the foundation. Universal acceptan
 | # | Item | Notes |
 |---|---|---|
 | 2f | **Dynamic room→worker routing** — worker self-registration in Redis with heartbeat TTL; lobby assigns least-loaded; `Topology.workers` reads replaced lobby-side only (FOUNDATION §6 keeps client/nginx contracts unchanged). | old P2.1 |
-| 2g | **Bandwidth reduction, in measured order:** (a) measure bytes/tick per room via telemetry; (b) delta sync + interest management; (c) binary encoding (the preserved 12-byte design) only if (b) is insufficient. | old P2.2 |
+| 2g | **Bandwidth reduction, in measured order:** (a) measure bytes/tick per room via telemetry; (b) delta sync + interest management; (c) binary encoding (the preserved 12-byte design) only if (b) is insufficient. **(a) MEASURED 2026-07-03** (`infra/scripts/load-probe.ts`, zombie — the heaviest state — full 4-seat room, 2 humans + 2 HARD bots, 20s & 60s windows): **≈1.3 KB/STATE frame, ≈40 KB/s (0.32 Mbps) down per client, worker tick latency 1–3 ms.** Extrapolation: 10 concurrent full rooms ≈ 13 Mbps egress — far inside a free-tier VPS. **Decision: (b)/(c) are NOT needed at current scale.** Re-run the probe and revisit when concurrent-clients × 40 KB/s approaches ~20% of VPS bandwidth, or if deep waves push frames past ~5 KB. | old P2.2 |
 | 2h | **The lockstep decision** — engines are lockstep-ready reducers; runtime is server-authoritative broadcast. Option A: wire lockstep for RTS (input-relay, checksum voting via FNV-1a, snapshot catch-up — designs preserved from the original architecture). Option B: commit to server-authoritative and delete the checksum protocol types. Either is sound; the hybrid is not. Needs an owner. | old P2.3 |
 | 2i | Preserved designs, unscheduled: multi-VPS horizontal scale; input aggregation (only under 2h-A); `/game/[gameId]` SEO pages; object-pooling enforcement after profiling. | old P2.4 |
+
+---
+
+## Phase 4 — Go-live & product polish (from the 2026-07-03 PM/SA assessment)
+
+> Phases 4A/4B/4C were scoped in the product assessment (delivered in-session); only 4A is committed work — 4B/4C stay proposals until real players justify them.
+
+### 4A — Go-live blockers & minimum UX
+
+> **Status: Implemented (2026-07-03).** Everything below verified by the full gate (typecheck/lint/test/build/docgen `--check`), the Playwright stack spec, and a dedicated mobile run (iPhone-13 viewport 390×844, touch): create room with bots from the lobby → controls overlay → START → d-pad drives the hero → responsive canvas fits the viewport (390×292.5 CSS px).
+
+| # | Item | What landed |
+|---|---|---|
+| 4A-1 | Production-blocking defects | `homeHref()` replaces hardcoded `http://localhost:3000` links (portal `/` page rebuilt as a static lobby index — it used to `redirect()` to localhost, breaking prod *and* the container healthcheck); internal `PORT:` leak in the room list replaced with room status; favicon (`icon.svg`) + typed `metadata`/OpenGraph for both Next apps. |
+| 4A-2 | In-game UX | GameShell renders a controls overlay from `manifest.docs.controls` (toggle `?`, auto-hides after START); FINISHED panel with **Chơi lại** (recreates the room with the same bot roster, parsed from `BOT_<TIER>_*` seat names) and **Về sảnh**; copy-invite-link button; join-by-code box in the lobby; canvas HUDs translated to Vietnamese across all five games (chrome was already Vietnamese — EN/VI mix is gone). |
+| 4A-3 | Mobile support | `ClientGameModule.touchControls` declarative contract (`dpad` + action `buttons`); GameShell renders a hold-to-repeat virtual d-pad + buttons on touch devices during PLAYING (zombie: d-pad; chicken: d-pad + BẮN/TÊN LỬA; AoE: DÂN/LÍNH + existing tap-select/move; Uno was already tap-first); canvas is responsive (`w-full h-auto`) with pointer coordinates rescaled by `canvas.width / rect.width`. |
+| 4A-4 | Ops readiness | Uptime: point a free monitor (UptimeRobot / healthchecks.io) at `/healthz-gateway` (documented in CONTRIBUTING); load measured with `infra/scripts/load-probe.ts` — numbers recorded in the 2g row above, closing 2g-a. |
+
+### 4B/4C — proposed, not committed
+
+Retention & polish (leaderboards, sound, PWA), then accounts/persistence — all gated on real players and the 2g/2f measurement triggers above.
 
 ---
 
@@ -122,4 +143,6 @@ Goal: each title becomes a *complete* game on the foundation. Universal acceptan
 | 2026-07-03 | **2e decided: DEFER.** SC stays a movement demo, labeled "(Demo)" in its manifest (title + description) so the catalog/lobby are honest. Rationale from 2d's learnings: the full RTS loop now lives in AoE on shared SDK seams, so porting it to SC is S/M *when wanted* — but two near-identical RTS titles add no framework learning; revisit (port vs merge) only on real demand. | ROADMAP 2e; [packages/games/starcraft-1](../packages/games/starcraft-1/README.md). |
 | 2026-07-03 | **Worker service naming: `game-worker-<gameId>`**, one convention across compose, nginx upstreams, and docs — enforced by the new `docgen --check` coherence pass (it parses compose and asserts names/GAME_ID/ports against `Topology`). Adopted after the check's dry run caught a real dangling upstream. | ROADMAP 1.8; `scripts/docgen.ts`. |
 | 2026-07-03 | **Deploys are pulled tags, never builds:** CI pushes GHCR images tagged by git SHA; the VPS runs `deploy.sh <sha>` (pin `TAG=`, `pull`, `up -d --wait`, `.last-good-tag` auto-rollback). Web apps ship as Next standalone images; the portal lives behind `/lobby` + `/play` with assets namespaced at `/portal-assets`. | ROADMAP 1.8 / F-24; `.github/workflows/deploy.yml`, `infra/scripts/deploy.sh`. |
+| 2026-07-03 | **2g decided by measurement: no delta-sync / binary encoding at current scale.** Probe numbers (≈1.3 KB/frame, ≈40 KB/s/client, 1–3 ms ticks) put 10 full rooms at ~13 Mbps — re-measure at the triggers in the 2g row before building 2g-b/c. | ROADMAP 2g; `infra/scripts/load-probe.ts`. |
+| 2026-07-03 | **Phase 4A (go-live blockers & minimum UX) implemented:** localhost-link/PORT-leak fixes, controls overlay + rematch + invite/join-by-code, Vietnamese HUDs, declarative touch controls + responsive canvas, uptime docs + load measurement. Mobile verified on an iPhone-13 viewport. | ROADMAP Phase 4A; PM/SA assessment (in-session). |
 | *open* | 2h: lockstep vs server-authoritative. | Recommendation: Option A for RTS, server-authoritative for the rest — only with an owner and after Phase-1 telemetry. |

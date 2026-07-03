@@ -20,8 +20,8 @@
 
 | Input | Action |
 |---|---|
-| WASD / Arrow keys | Move your hero |
-| Mouse click | Shoot at the clicked spot (snaps to a nearby zombie) |
+| WASD / phím mũi tên | Di chuyển nhân vật |
+| Click / chạm vào màn chơi | Bắn vào vị trí đó (tự nhắm zombie gần nhất) |
 
 **Balance** *(source: `packages/games/zombie-invasion/src/manifest.ts`)*
 
@@ -64,9 +64,9 @@
 
 | Input | Action |
 |---|---|
-| Click the draw pile (center-left card back) | Draw a card (advances your turn) |
-| Click a card in your hand | Play that card (must match color or value) |
-| Click a color swatch (after clicking a wild) | Declare the wild's color |
+| Click chồng bài úp (giữa, bên trái) | Rút một lá (hết lượt) |
+| Click lá bài trên tay | Đánh lá đó (phải trùng màu hoặc số) |
+| Click ô màu (sau khi chọn lá WILD) | Tuyên bố màu tiếp theo |
 
 **Balance** *(source: `packages/games/uno/src/manifest.ts`)*
 
@@ -95,11 +95,11 @@
 
 | Input | Action |
 |---|---|
-| Click own unit | Select it |
-| Click a tree (villager selected) | Gather wood |
-| Click an enemy (unit selected) | Attack it |
-| Click ground (unit selected) | Move there |
-| V / C | Train a villager / clubman at your Town Center |
+| Click quân của mình | Chọn quân đó |
+| Click cây (đang chọn dân) | Chặt gỗ |
+| Click quân địch (đang chọn quân) | Tấn công |
+| Click nền đất (đang chọn quân) | Di chuyển tới đó |
+| V / C | Tạo dân / tạo lính tại Nhà Chính |
 
 **Balance** *(source: `packages/games/aoe-1/src/manifest.ts`)*
 
@@ -148,8 +148,8 @@
 
 | Input | Action |
 |---|---|
-| Click own unit | Select it (white box) |
-| Click ground | Order the selected unit to move there |
+| Click quân của mình | Chọn quân đó (khung trắng) |
+| Click nền | Ra lệnh quân đã chọn di chuyển tới đó |
 
 **Balance** *(source: `packages/games/starcraft-1/src/manifest.ts`)*
 
@@ -180,9 +180,9 @@
 
 | Input | Action |
 |---|---|
-| A/D or ←/→ | Move your ship |
-| Space (or click) | Fire |
-| M | Launch a missile (clears eggs, blasts the screen) |
+| A/D hoặc ←/→ | Di chuyển tàu |
+| Space (hoặc click/chạm) | Bắn |
+| M | Phóng tên lửa (quét sạch trứng, nổ toàn màn hình) |
 
 **Balance** *(source: `packages/games/chicken-invaders/src/manifest.ts`)*
 

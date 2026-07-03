@@ -22,6 +22,14 @@ export interface RenderContext<TState> {
  * packages/games/<id>/src/client.ts and lazy-loaded by the shell — replaces the
  * legacy join page's five per-game if/else chains.
  */
+/** Declarative touch layout for the shell's virtual controls (mobile): a d-pad
+ *  that replays arrow/WASD keys through mapKey, plus labeled action buttons that
+ *  send a specific key. Games that are tap-only simply omit this. */
+export interface TouchControls {
+  dpad?: boolean;
+  buttons?: { label: string; key: string }[];
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface ClientGameModule<TState = any, TInput = any> {
   manifest: GameManifest<any>;
@@ -31,5 +39,6 @@ export interface ClientGameModule<TState = any, TInput = any> {
   renderFrame(rc: RenderContext<TState>): void;
   mapPointer(ev: { x: number; y: number; button: number }, rc: RenderContext<TState>): TInput | null;
   mapKey(ev: { key: string; repeat: boolean }, rc: RenderContext<TState>): TInput | null;
+  touchControls?: TouchControls;
   Hud?: ComponentType<{ state: TState; localPlayerId: string; roomId: string }>;
 }

@@ -110,12 +110,12 @@ export const unoClient: ClientGameModule<UnoStateV2, UnoClientInput> = {
     ctx2d.fillStyle = '#00AA00';
     ctx2d.font = '12px "JetBrains Mono"';
     ctx2d.fillText(
-      `UNO | TURN: ${currentPlayerId ? nameOf(currentPlayerId) : '-'}`
-      + ` | DIR: ${target.direction === 1 ? '>>' : '<<'}`,
+      `UNO | LƯỢT: ${currentPlayerId ? nameOf(currentPlayerId) : '-'}`
+      + ` | CHIỀU: ${target.direction === 1 ? '>>' : '<<'}`,
       20, 20,
     );
     ctx2d.fillStyle = cardColor(target.currentColor);
-    ctx2d.fillText(`COLOR: ${target.currentColor}`, 20, 36);
+    ctx2d.fillText(`MÀU: ${target.currentColor}`, 20, 36);
 
     // Center: draw pile (back) + top discard (face)
     renderer.drawSprite('CARD_BACK', centerX - 80, centerY - 40);
@@ -133,7 +133,7 @@ export const unoClient: ClientGameModule<UnoStateV2, UnoClientInput> = {
     if (myHand) {
       const mine = isMyTurn(target, localPlayerId);
       ctx2d.fillStyle = mine ? '#33FF33' : '#00AA00';
-      ctx2d.fillText(`YOUR HAND (YOUR TURN: ${mine ? 'YES' : 'NO'})`, 20, height - 120);
+      ctx2d.fillText(`BÀI CỦA BẠN ${mine ? '— TỚI LƯỢT BẠN!' : '(chưa tới lượt)'}`, 20, height - 120);
       myHand.forEach((card, idx) => {
         preRenderCard(cache, card);
         const x = HAND_X + idx * HAND_STEP;
@@ -153,7 +153,7 @@ export const unoClient: ClientGameModule<UnoStateV2, UnoClientInput> = {
     // Wild color picker overlay.
     if (pendingWildCardId) {
       ctx2d.fillStyle = '#FFFFFF';
-      ctx2d.fillText('DECLARE A COLOR:', centerX - 60, centerY + 60);
+      ctx2d.fillText('CHỌN MÀU:', centerX - 40, centerY + 60);
       for (const s of swatchRects(width, height)) {
         ctx2d.fillStyle = cardColor(s.color);
         ctx2d.fillRect(s.x, s.y, SWATCH_SIZE, SWATCH_SIZE);
@@ -168,7 +168,7 @@ export const unoClient: ClientGameModule<UnoStateV2, UnoClientInput> = {
       const count = target.hands[opp]?.length ?? 0;
       ctx2d.fillStyle = opp === currentPlayerId ? '#FF3333' : '#AA0000';
       ctx2d.fillText(
-        `PLAYER: ${nameOf(opp)} (${count} cards)${count === 1 ? '  UNO!' : ''}`,
+        `${nameOf(opp)} (${count} lá)${count === 1 ? '  UNO!' : ''}`,
         20, 50 + oIdx * 90,
       );
       for (let i = 0; i < count; i++) {
@@ -180,7 +180,7 @@ export const unoClient: ClientGameModule<UnoStateV2, UnoClientInput> = {
     if (target.winnerId) {
       ctx2d.fillStyle = '#FFFF33';
       ctx2d.font = '20px "JetBrains Mono"';
-      ctx2d.fillText(`WINNER: ${nameOf(target.winnerId)}`, centerX - 100, centerY - 80);
+      ctx2d.fillText(`NGƯỜI THẮNG: ${nameOf(target.winnerId)}`, centerX - 120, centerY - 80);
       ctx2d.font = '12px "JetBrains Mono"';
       if (target.scores) {
         const ranked = Object.entries(target.scores)

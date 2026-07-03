@@ -38,9 +38,9 @@ export const manifest: GameManifest<UnoBalance> = {
       "Classic UNO: match the discard pile by color or value; SKIP/REVERSE/DRAW_2 and wilds "
       + "play with full effects; wilds declare the next color. First empty hand wins the pot.",
     controls: [
-      { input: "Click the draw pile (center-left card back)", action: "Draw a card (advances your turn)" },
-      { input: "Click a card in your hand", action: "Play that card (must match color or value)" },
-      { input: "Click a color swatch (after clicking a wild)", action: "Declare the wild's color" },
+      { input: "Click chồng bài úp (giữa, bên trái)", action: "Rút một lá (hết lượt)" },
+      { input: "Click lá bài trên tay", action: "Đánh lá đó (phải trùng màu hoặc số)" },
+      { input: "Click ô màu (sau khi chọn lá WILD)", action: "Tuyên bố màu tiếp theo" },
     ],
     status: "Implemented",
   },

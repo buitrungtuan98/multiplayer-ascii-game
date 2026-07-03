@@ -27,8 +27,11 @@ x-bun-service: &bun-service
     start_period: 15s
 
 services:
+  # Pinned (not :latest) so routine app deploys NEVER recreate the tunnels —
+  # `compose pull` on :latest would restart the edge whenever Cloudflare ships.
+  # Upgrading cloudflared is now a deliberate version bump in this file.
   cf-tunnel-1:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.6.1
     container_name: cf-tunnel-1
     cpuset: "0,1"
     restart: always
@@ -41,7 +44,7 @@ services:
       - nginx-gateway
 
   cf-tunnel-2:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.6.1
     container_name: cf-tunnel-2
     cpuset: "2,3"
     restart: always

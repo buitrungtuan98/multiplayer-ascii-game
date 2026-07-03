@@ -32,8 +32,8 @@ export const manifest: GameManifest<ScBalance> = {
       + "decision): AoE carries the full RTS loop; SC gets it ported — or the two merge — "
       + "when there is real demand for a second RTS.",
     controls: [
-      { input: "Click own unit", action: "Select it (white box)" },
-      { input: "Click ground", action: "Order the selected unit to move there" },
+      { input: "Click quân của mình", action: "Chọn quân đó (khung trắng)" },
+      { input: "Click nền", action: "Ra lệnh quân đã chọn di chuyển tới đó" },
     ],
     status: "Partial",
   },
