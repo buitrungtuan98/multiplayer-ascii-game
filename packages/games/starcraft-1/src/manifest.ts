@@ -1,0 +1,42 @@
+import type { GameManifest } from "@ascii-game/shared-types";
+import type { ScBalance } from "@ascii-game/shared-types/games/starcraft-1";
+
+// Balance values are the legacy engine's hardcoded truth: SPEED = fromFloat(0.2) = 200,
+// FLY_SPEED = fromFloat(0.4) = 400, and the JOIN spawn constants (50/1500/40/120).
+export const manifest: GameManifest<ScBalance> = {
+  config: {
+    gameId: "starcraft-1",
+    gameTitle: "StarCraft ASCII Edition",
+    gameType: "LOCKSTEP_REALTIME",
+    tickRateHz: 15,
+    maxPlayers: 8,
+    minPlayersToStart: 1,
+    maxRoomsAllowed: 1000,
+    mapDimensions: { x: 20000, y: 20000 },
+    balance: {
+      startMinerals: 50,
+      baseHp: 1500,
+      marineCount: 2,
+      marineHp: 40,
+      mutaliskHp: 120,
+      groundSpeedFixed: 200,
+      flySpeedFixed: 400,
+    },
+    seedPolicy: "RANDOM_PER_ROOM",
+    persistence: "EPHEMERAL",
+  },
+  docs: {
+    description: "Isometric ASCII RTS prototype: each player commands a base, marines, and a flying mutalisk on a shared space map.",
+    controls: [
+      { input: "Click own unit", action: "Select it (white box)" },
+      { input: "Click ground", action: "Order the selected unit to move there" },
+    ],
+    status: "Partial",
+  },
+  sprites: {
+    ISO_SPACE: { text: "   /\\\n  / .\\\n  \\  /\n   \\/   ", color: "#101040" },
+    BASE: { text: "  ____\n /    \\\n |[==]|\n |____| ", color: "#AAAAFF" },
+    MARINE: { text: " [M]\n /|\\\n / \\  ", color: "#33FF33" },
+    MUTALISK: { text: " ~_O>\n <_/   ", color: "#FF33FF" },
+  },
+};

@@ -1,10 +1,9 @@
 import { serve } from "bun";
 import { randomBytes, randomInt } from "crypto";
 import Redis from "ioredis";
-import type { BotDifficulty, GameManifest, RoomMetadata, RoomVisibility } from "@ascii-game/shared-types";
-import { GlobalGameRegistry, Topology, workerWsUrl } from "@ascii-game/game-configs";
+import type { BotDifficulty, RoomMetadata, RoomVisibility } from "@ascii-game/shared-types";
+import { ManifestRegistry, Topology, workerWsUrl } from "@ascii-game/game-configs";
 import { createLogger, issueGuestToken } from "@ascii-game/server-runtime";
-import { manifest as zombieManifest } from "@ascii-game/game-zombie-invasion/manifest";
 
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 const PORT = parseInt(process.env.PORT || String(Topology.lobby.port), 10);
@@ -16,13 +15,6 @@ const log = createLogger("game-lobby");
 if (SECRET === "dev-secret-do-not-use-in-production") {
   log.warn("GUEST_TOKEN_SECRET is unset — using the dev default. Set it in production.");
 }
-
-// Games already migrated to the new stack (token auth + generic worker). Grows as
-// games port; the legacy branch below dies with the last migration (FOUNDATION §8).
-/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
-const NewStackManifests: Record<string, GameManifest<any>> = {
-  "zombie-invasion": zombieManifest,
-};
 
 const redis = new Redis(REDIS_URL);
 const pubClient = new Redis(REDIS_URL);
@@ -147,17 +139,16 @@ serve<{ gameId: string | null }>({
           gameId: string; hostName: string; visibility: RoomVisibility;
           bots?: { difficulty: BotDifficulty }[];
         };
-        const manifest = NewStackManifests[payload.gameId];
-        const legacyConfig = GlobalGameRegistry[payload.gameId];
-        if (!manifest && !legacyConfig) return json({ error: "Invalid gameId" }, req, 400);
+        const manifest = ManifestRegistry[payload.gameId];
+        if (!manifest) return json({ error: "Invalid gameId" }, req, 400);
         if (!payload.hostName?.trim()) return json({ error: "Missing hostName" }, req, 400);
 
         const roomCode = generateRoomCode();
         const hostId = "p_" + randomBytes(4).toString("hex");
         const workerPort = Topology.workers[payload.gameId] ?? 0;
 
-        if (manifest) {
-          // New stack: seed + signed token + wsUrl (never raw ports to clients)
+        // Seed + signed token + wsUrl (never raw ports to clients)
+        {
           const botSupport = manifest.config.botSupport;
           const bots = (payload.bots ?? []).map(b => b.difficulty).slice(0, botSupport?.maxBots ?? 0)
             .filter(d => botSupport?.profiles?.[d]);
@@ -195,21 +186,6 @@ serve<{ gameId: string | null }>({
           }, req);
         }
 
-        // Legacy stack (games not yet ported): old contract, plus the index set.
-        await redis.hset(`room:${roomCode}:metadata`, {
-          id: roomCode,
-          gameId: payload.gameId,
-          host: hostId,
-          hostName: payload.hostName.trim(),
-          visibility: payload.visibility === "PRIVATE" ? "PRIVATE" : "PUBLIC",
-          players: "1",
-          maxPlayers: String(legacyConfig.maxPlayers),
-          status: "WAITING",
-          workerPort: String(workerPort),
-        });
-        await redis.sadd(`rooms:index:${payload.gameId}`, roomCode);
-        await pubClient.publish("lobby_updates", "update");
-        return json({ roomId: roomCode, workerPort, hostId }, req);
       } catch (err) {
         log.error("create-room failed", { error: String(err) });
         return json({ error: "Invalid payload" }, req, 400);
@@ -223,7 +199,6 @@ serve<{ gameId: string | null }>({
         if (!payload.roomId || !payload.username?.trim()) return json({ error: "Missing roomId or username" }, req, 400);
         const data = await redis.hgetall(`room:${payload.roomId}:metadata`);
         if (!data || !data.gameId) return json({ error: "Room not found" }, req, 404);
-        if (!NewStackManifests[data.gameId]) return json({ error: "Room is on the legacy stack" }, req, 400);
         if (parseInt(data.players || "0", 10) >= parseInt(data.maxPlayers || "0", 10)) {
           return json({ error: "Room is full" }, req, 409);
         }

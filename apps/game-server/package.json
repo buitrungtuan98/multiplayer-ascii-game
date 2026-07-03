@@ -15,7 +15,10 @@
     "@ascii-game/game-configs": "workspace:*",
     "@ascii-game/game-engine-sdk": "workspace:*",
     "@ascii-game/server-runtime": "workspace:*",
-    "@ascii-game/game-zombie-invasion": "workspace:*"
+    "@ascii-game/game-zombie-invasion": "workspace:*",
+    "@ascii-game/game-uno": "workspace:*",
+    "@ascii-game/game-aoe-1": "workspace:*",
+    "@ascii-game/game-starcraft-1": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "latest",

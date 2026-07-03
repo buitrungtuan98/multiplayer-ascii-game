@@ -1,0 +1,14 @@
+{
+  "extends": "@ascii-game/typescript-config/base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": [
+      "DOM",
+      "ES2022"
+    ]
+  },
+  "include": [
+    "src/**/*",
+    "test/**/*"
+  ]
+}

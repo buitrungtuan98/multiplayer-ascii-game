@@ -4,9 +4,15 @@
 
 import type { ServerGameModule } from "@ascii-game/game-engine-sdk";
 import { zombieServer } from "@ascii-game/game-zombie-invasion/engine";
+import { unoServer } from "@ascii-game/game-uno/engine";
+import { aoeServer } from "@ascii-game/game-aoe-1/engine";
+import { scServer } from "@ascii-game/game-starcraft-1/engine";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const ServerRegistry: Record<string, ServerGameModule<any, any, any>> = {
   "zombie-invasion": zombieServer,
+  "uno": unoServer,
+  "aoe-1": aoeServer,
+  "starcraft-1": scServer,
   // docgen:registry (new games are inserted here by scripts/new-game.ts)
 };

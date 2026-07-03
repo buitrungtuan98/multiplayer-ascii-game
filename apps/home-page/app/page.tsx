@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Terminal, Gamepad2, Globe, Radio, Info } from 'lucide-react';
 import { AsciiBox } from '@ascii-game/ui-ascii';
+import { ManifestRegistry } from '@ascii-game/game-configs';
 
 const ASCII_LOGO = `
     ___  _____ ______________   __  ___      ____  _
@@ -13,14 +14,16 @@ const ASCII_LOGO = `
          G A M E   U N I V E R S E
 `;
 
-// ids MUST match the GlobalGameRegistry keys in packages/game-configs — the join page
-// falls back to Uno for unknown ids, which made every non-Uno card load Uno (F-30).
-const games = [
-  { id: 'aoe-1', title: 'A.G.E OF EMPIRES', type: 'RTS Lockstep', status: 'ONLINE', ccu: 4512, desc: 'Xây dựng đế chế, khai thác tài nguyên gỗ/thịt và điều khiển nông dân trong thời gian thực trên bản đồ Isometric 2.5D.', maxPlayers: 8 },
-  { id: 'starcraft-1', title: 'STARCRAFT: SECTOR X', type: 'Sci-Fi RTS', status: 'BETA', ccu: 1205, desc: 'Chỉ huy binh đoàn Terran chống lại các hiểm họa vũ trụ. Quản lý tài nguyên khoáng sản (Minerals) và huấn luyện lính Marine.', maxPlayers: 8 },
-  { id: 'zombie-invasion', title: 'ZOMBIE INVASION', type: 'Co-op Survival', status: 'DEV', ccu: 342, desc: 'Phòng thủ căn cứ Bunker trước làn sóng Zombie ASCII vô tận. Sử dụng súng máy tầm xa tiêu diệt mục tiêu di động.', maxPlayers: 4 },
-  { id: 'uno', title: 'TERMINAL U.N.O', type: 'Board Game', status: 'ONLINE', ccu: 8432, desc: 'Game bài huyền thoại phiên bản Terminal cổ điển. Trải nghiệm rút bài, đánh bài đổi màu sắc trực quan qua Canvas.', maxPlayers: 10 }
-];
+// The catalog comes from the canonical ManifestRegistry — no hand-maintained card
+// list to drift (the old one had wrong ids, F-30, and fake CCU numbers, F-26).
+const games = Object.values(ManifestRegistry).map(m => ({
+  id: m.config.gameId,
+  title: m.config.gameTitle,
+  type: m.config.gameType === 'TURN_BASED' ? 'Board Game' : `Realtime ${m.config.tickRateHz} Hz`,
+  status: m.docs.status.toUpperCase(),
+  desc: m.docs.description,
+  maxPlayers: m.config.maxPlayers,
+}));
 
 // The lobby route lives in the web-portal app (port 3001 in dev), not this app.
 function lobbyHref(gameId: string): string {
@@ -89,7 +92,7 @@ export default function Home() {
                 <div className="flex justify-between items-center border-t border-[#005500] pt-3 mt-auto relative z-10">
                   <div className="text-xs text-[#00AA00]">
                     <Radio size={12} className="inline mr-1 mb-1 animate-pulse" />
-                    NODES: {game.ccu.toLocaleString()}
+                    MAX PLAYERS: {game.maxPlayers}
                   </div>
                   <button className="text-black bg-[#33FF33] shadow-[0_0_10px_rgba(51,255,51,0.6)] hover:bg-[#C0FFC0] px-4 py-1 text-sm font-bold flex items-center transition-all cursor-pointer">
                     <Globe size={14} className="mr-2" /> ENTER_HUB
@@ -102,7 +105,7 @@ export default function Home() {
 
         <footer className="mt-12 border-t border-[#005500] pt-4 text-xs text-[#00AA00] flex justify-between">
           <div>SYSTEM v2.5.2 (ARM64_Glow_Final)</div>
-          <div className="glow-text-light">ENCRYPTED SSL SESSION ACTIVE</div>
+          <div className="glow-text-light">ASCII GAME UNIVERSE</div>
         </footer>
       </div>
     </div>

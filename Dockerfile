@@ -14,6 +14,6 @@ COPY packages ./packages
 # Bun resolves pnpm-style workspace:* protocols natively
 RUN bun install
 
-# Default: the lobby. Workers override with e.g.
-#   command: ["bun", "run", "apps/game-servers/game-uno/src/index.ts"]
+# Default: the lobby. Workers override with
+#   command: ["bun", "run", "apps/game-server/src/index.ts"]  (+ GAME_ID env)
 CMD ["bun", "run", "apps/game-lobby/src/index.ts"]

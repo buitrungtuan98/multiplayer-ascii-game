@@ -5,6 +5,7 @@ import type {
   ZombieBalance, ZombieClientInput, ZombieStateV2,
 } from "@ascii-game/shared-types";
 import { ZombieInputSchema } from "@ascii-game/shared-types/schemas/zombie-invasion";
+import { createZombieBot } from "./bot";
 import { manifest } from "./manifest";
 
 export class ZombieEngine extends BaseGameEngine<ZombieStateV2, ZombieClientInput, ZombieBalance> {
@@ -84,6 +85,7 @@ export const zombieServer: ServerGameModule<ZombieStateV2, ZombieClientInput, Zo
   manifest,
   createEngine: (config: RoomInitConfig<ZombieBalance>) => new ZombieEngine(config),
   inputSchema: ZombieInputSchema,
+  createBot: (seat, difficulty, config) => createZombieBot(seat, difficulty, config),
 };
 
 export type { ZombieStateV2, ZombieClientInput, Entity };

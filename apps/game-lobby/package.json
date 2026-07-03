@@ -18,5 +18,6 @@
     "@types/bun": "latest",
     "typescript": "^5.4.0",
     "@ascii-game/typescript-config": "workspace:*"
-  }
+  },
+  "description": "Room create/join API, guest-token issuance, and the lobby room-browser WebSocket"
 }

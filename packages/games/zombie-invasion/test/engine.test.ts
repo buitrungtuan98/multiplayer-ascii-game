@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { ZombieGameEngine as LegacyEngine } from "@ascii-game/game-logic-zombie";
 import type { RoomInitConfig, SysInput, ZombieBalance, ZombieClientInput, ZombieStateV2 } from "@ascii-game/shared-types";
 import { runGolden } from "@ascii-game/game-engine-sdk";
 import { ZombieEngine, zombieServer } from "../src/engine";
@@ -61,44 +60,9 @@ describe("ZombieEngine (SDK port)", () => {
   });
 });
 
-describe("behavioral parity with the legacy engine", () => {
-  // Same scripted MOVE sequence through both engines; zombie chase positions and
-  // hero positions must match tick for tick (the port preserves semantics; only
-  // the state shape and lifecycle changed). 200 ticks keeps the hero inside the
-  // map — beyond the edge the port INTENTIONALLY diverges (clamp, F-37; the legacy
-  // engine walks off the map). The clamp has its own test above.
-  test("hero and zombie trajectories match the legacy engine over 200 in-bounds ticks", () => {
-    const legacy = new LegacyEngine();
-    let legacyState = legacy.initialize({ roomId: "t", gameId: "zombie-invasion", maxPlayers: 4, seed: 4242 });
-    legacyState = legacy.update(legacyState, [{ type: "JOIN", playerId: "p1" }], 0);
-
-    const ported = new ZombieEngine(CONFIG);
-    let portedState = ported.initialize();
-    portedState = ported.update(portedState, [join("p1"), start], 0);
-
-    for (let tick = 1; tick <= 200; tick++) {
-      const dirX = tick % 7 === 0 ? 1 : 0;
-      const dirY = tick % 11 === 0 ? 1 : 0;
-      const legacyInputs = (dirX || dirY) ? [{ type: "MOVE" as const, playerId: "p1", dirX, dirY }] : [];
-      const portedInputs = (dirX || dirY) ? [move("p1", dirX as 0 | 1, dirY as 0 | 1)] : [];
-      legacyState = legacy.update(legacyState, legacyInputs, tick);
-      portedState = ported.update(portedState, portedInputs, tick);
-
-      const lHero = legacyState.heroes[0];
-      const pHero = portedState.entities.find(e => e.kind === "HERO")!;
-      expect(pHero.x).toBe(lHero.x);
-      expect(pHero.y).toBe(lHero.y);
-
-      const lZombies = legacyState.zombies;
-      const pZombies = portedState.entities.filter(e => e.kind === "ZOMBIE");
-      expect(pZombies.length).toBe(lZombies.length);
-      for (let i = 0; i < lZombies.length; i++) {
-        expect(pZombies[i].x).toBe(lZombies[i].x);
-        expect(pZombies[i].y).toBe(lZombies[i].y);
-      }
-    }
-  });
-});
+// The tick-for-tick parity suite against the legacy engine proved this port before
+// the legacy packages were deleted (see git history, FOUNDATION PR7/PR8). The pinned
+// goldens below carry the regression burden from here on.
 
 describe("golden master", () => {
   const script = {

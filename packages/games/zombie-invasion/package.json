@@ -25,7 +25,6 @@
     "typescript": "^5.4.0",
     "@ascii-game/typescript-config": "workspace:*",
     "eslint": "^8.57.0",
-    "@ascii-game/eslint-config": "workspace:*",
-    "@ascii-game/game-logic-zombie": "workspace:*"
+    "@ascii-game/eslint-config": "workspace:*"
   }
 }

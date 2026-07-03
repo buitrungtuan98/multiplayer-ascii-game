@@ -94,16 +94,11 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
       }
 
       const data = await res.json();
-      if (data.token) {
-        // New stack: store the credentials for the game shell, never in URLs.
-        sessionStorage.setItem(`asciigame:${data.roomId}`, JSON.stringify({
-          token: data.token, playerId: data.playerId, wsUrl: data.wsUrl, gameId: data.gameId,
-        }));
-        window.location.href = `/play/${data.roomId}`;
-        return;
-      }
-      // Legacy stack (games not yet migrated)
-      window.location.href = `/join/${data.roomId}?hostId=${encodeURIComponent(data.hostId)}&hostName=${encodeURIComponent(playerName)}&game=${params.gameId}&workerPort=${data.workerPort}`;
+      // Store the credentials for the game shell — never in URLs.
+      sessionStorage.setItem(`asciigame:${data.roomId}`, JSON.stringify({
+        token: data.token, playerId: data.playerId, wsUrl: data.wsUrl, gameId: data.gameId,
+      }));
+      window.location.href = `/play/${data.roomId}`;
     } catch (err) {
       console.error(err);
       setErrorMsg('Không thể kết nối đến máy chủ Sảnh chờ.');
@@ -125,11 +120,11 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
         window.location.href = `/play/${roomId}`;
         return;
       }
+      setErrorMsg('Không thể tham gia phòng.');
     } catch (err) {
       console.error(err);
+      setErrorMsg('Không thể kết nối đến máy chủ Sảnh chờ.');
     }
-    // Legacy stack fallback
-    window.location.href = `/join/${roomId}?game=${params.gameId}`;
   };
 
   return (
