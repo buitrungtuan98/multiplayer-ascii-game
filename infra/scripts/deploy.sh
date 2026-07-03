@@ -38,6 +38,11 @@ rollout() { # $1 = tag being rolled out (for logs only; .env already carries it)
 set_tag "$TAG"
 if rollout "$TAG"; then
   echo "$TAG" > "$LAST_GOOD_FILE"
+  # nginx.conf arrives via scp into a bind mount: the running container never
+  # re-reads it on its own, so a deploy that adds a route (new game) would 404
+  # until someone restarts nginx. A graceful reload is free and drops nothing.
+  docker compose exec -T nginx-gateway nginx -s reload \
+    || echo "WARN: nginx reload failed - new routes (if any) are not live" >&2
   docker image prune -f >/dev/null 2>&1 || true
   echo "deploy OK: $TAG"
   exit 0
