@@ -269,3 +269,110 @@ describe("room lifecycle", () => {
     rtStrict.stop();
   });
 });
+
+// ---- turn-based bot driver (docs/BOTS.md §1.5) -------------------------------------
+
+interface TurnState extends BaseGameState {
+  turnOrder: string[];
+  turnIdx: number;
+  played: string[];
+}
+type TurnInput = BaseInput & { type: "PLAY" };
+
+class TurnEngine extends BaseGameEngine<TurnState, TurnInput, Record<string, number>> {
+  protected initState(): Omit<TurnState, keyof BaseGameState> {
+    return { turnOrder: [], turnIdx: 0, played: [] };
+  }
+  protected onPlayerJoin(state: TurnState, seat: Seat): void {
+    state.turnOrder.push(seat.playerId);
+  }
+  protected onPlayerLeave(state: TurnState, seat: Seat): void {
+    state.turnOrder = state.turnOrder.filter(p => p !== seat.playerId);
+  }
+  protected reduce(state: TurnState, inputs: TurnInput[]): TurnState {
+    for (const i of inputs) {
+      state.played.push(i.playerId);
+      state.turnIdx = (state.turnIdx + 1) % state.turnOrder.length;
+    }
+    return state;
+  }
+  protected validateGameInput(_p: unknown, input: TurnInput, state: TurnState): boolean {
+    return input.playerId === state.turnOrder[state.turnIdx];
+  }
+  protected isGameOver(state: TurnState): boolean {
+    return state.played.length >= 4;
+  }
+}
+
+function makeTurnModule(): ServerGameModule<TurnState, TurnInput, Record<string, number>> {
+  const manifest: GameManifest = {
+    config: {
+      gameId: "turnstub", gameTitle: "TurnStub", gameType: "TURN_BASED",
+      tickRateHz: 0, maxPlayers: 4, minPlayersToStart: 2, maxRoomsAllowed: 10,
+      balance: {}, seedPolicy: "RANDOM_PER_ROOM", persistence: "EPHEMERAL",
+      botSupport: {
+        maxBots: 2,
+        profiles: {
+          EASY: {
+            reactionDelayTicks: 1, actionsPerSecondFixed: 1000, mistakeRatePermille: 0,
+            aimJitterFixed: 0, strategyTier: 0, lookaheadDepth: 0,
+            thinkDelayTicksMin: 1, thinkDelayTicksMax: 1,
+          },
+        },
+      },
+    },
+    docs: { description: "turn stub", controls: [], status: "Implemented" },
+    sprites: {},
+  };
+  return {
+    manifest,
+    createEngine: (c: RoomInitConfig<Record<string, number>>) => new TurnEngine(c),
+    inputSchema: z.object({
+      type: z.literal("PLAY"),
+      playerId: z.string().default(""),
+    }) as unknown as ServerGameModule<TurnState, TurnInput>["inputSchema"],
+    createBot: (seat) => ({
+      seatId: seat.seatId,
+      playerId: seat.playerId,
+      onTurn: (state: TurnState) =>
+        state.turnOrder[state.turnIdx] === seat.playerId
+          ? ({ type: "PLAY", playerId: seat.playerId } as TurnInput)
+          : null,
+    }),
+    currentTurnPlayerId: (state) => state.turnOrder[state.turnIdx] ?? null,
+  };
+}
+
+describe("turn-based bot seats", () => {
+  test("the runtime drives a bot's onTurn whenever the turn lands on it", async () => {
+    const store = new MemoryRoomStore();
+    store.metas.set("R1", {
+      gameId: "turnstub", seed: 7, hostId: "p1", hostName: "A",
+      visibility: "PUBLIC", maxPlayers: 4, bots: ["EASY"],
+    });
+    const rt = new GameRuntime(makeTurnModule(), store, log, {
+      disconnectGraceMs: 40, autoTick: false, botSchedulerTickMs: 1,
+    });
+    const room = (await rt.getOrCreateRoom("R1"))!;
+    const ws = new FakeSocket();
+    room.join("p1", "A", ws);
+    room.handleFrame("p1", JSON.stringify({ t: "START" }));
+    expect(room.state.phase).toBe("PLAYING");
+
+    // Bot was seated first (constructor) so it owns the opening turn: the runtime
+    // must play it without any human input.
+    await sleep(30);
+    const st1 = room.state as TurnState;
+    expect(st1.played[0]).toBe("bot:R1:0");
+
+    // Human plays; the turn returns to the bot, which finishes the game (4 plays).
+    room.handleFrame("p1", JSON.stringify({ t: "INPUT", d: { type: "PLAY" } }));
+    await sleep(30);
+    room.handleFrame("p1", JSON.stringify({ t: "INPUT", d: { type: "PLAY" } }));
+    await sleep(30);
+    const st = room.state as TurnState;
+    expect(st.played).toEqual(["bot:R1:0", "p1", "bot:R1:0", "p1"]);
+    expect(st.phase).toBe("FINISHED");
+    rt.stop();
+  });
+});

@@ -363,6 +363,9 @@ importers:
       '@ascii-game/game-engine-sdk':
         specifier: workspace:*
         version: link:../game-engine-sdk
+      '@ascii-game/game-uno':
+        specifier: workspace:*
+        version: link:../games/uno
       '@ascii-game/game-zombie-invasion':
         specifier: workspace:*
         version: link:../games/zombie-invasion

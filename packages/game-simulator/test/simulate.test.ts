@@ -1,7 +1,31 @@
 import { describe, expect, test } from "bun:test";
 import { PRNG } from "@ascii-game/core-math";
+import { unoServer } from "@ascii-game/game-uno/engine";
 import { zombieServer } from "@ascii-game/game-zombie-invasion/engine";
 import { simulate } from "../src/simulate";
+
+describe("simulator gates (uno, turn-based bots — ROADMAP 2a)", () => {
+  test("determinism: same seed reproduces the replay hash; different seed diverges", () => {
+    const a = simulate(unoServer, { seed: 42, bots: ["MEDIUM", "HARD"], ticks: 10_000 });
+    const b = simulate(unoServer, { seed: 42, bots: ["MEDIUM", "HARD"], ticks: 10_000 });
+    const c = simulate(unoServer, { seed: 43, bots: ["MEDIUM", "HARD"], ticks: 10_000 });
+    expect(a.replayHash).toBe(b.replayHash);
+    expect(a.replayHash).not.toBe(c.replayHash);
+  });
+
+  test("liveness: bot games reach FINISHED at every difficulty mix", () => {
+    const mixes: Parameters<typeof simulate>[1]["bots"][] = [
+      ["EASY", "EASY"],
+      ["EASY", "MEDIUM", "HARD"],
+      ["INSANE", "INSANE", "INSANE", "INSANE"],
+    ];
+    for (const bots of mixes) {
+      const r = simulate(unoServer, { seed: 7, bots, ticks: 10_000 });
+      expect(r.finalPhase).toBe("FINISHED");
+      expect(r.seats).toBe(bots.length);
+    }
+  });
+});
 
 describe("simulator gates (zombie, 2 EASY bots)", () => {
   test("determinism: same seed reproduces the replay hash; different seed diverges", () => {

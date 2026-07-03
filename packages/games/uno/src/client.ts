@@ -1,7 +1,8 @@
 import type { AsciiRenderer, AsciiSpriteCache } from "@ascii-game/ascii-renderer";
 import { Camera, type ClientGameModule, type RenderContext } from "@ascii-game/game-client-sdk";
-import type { UnoCardV2, UnoClientInput, UnoStateV2 } from "@ascii-game/shared-types/games/uno";
+import type { UnoCardV2, UnoClientInput, UnoColor, UnoStateV2 } from "@ascii-game/shared-types/games/uno";
 import { manifest } from "./manifest";
+import { isLegalPlay } from "./rules";
 
 // Screen-space layout constants — shared by renderFrame and mapPointer so the
 // click hit-boxes always match what is drawn (ported from the legacy join page).
@@ -11,6 +12,11 @@ const HAND_X = 20;
 const HAND_STEP = 45;
 const HAND_BOTTOM_OFFSET = 100;
 const CARD_FONT = '14px "JetBrains Mono", monospace';
+
+// Wild color-picker swatches (centered under the discard pile).
+const SWATCH_SIZE = 44;
+const SWATCH_GAP = 12;
+const SWATCH_COLORS: Exclude<UnoColor, 'WILD'>[] = ['RED', 'BLUE', 'GREEN', 'YELLOW'];
 
 /** Legacy UnoSpriteCache colors, verbatim. */
 function cardColor(colorStr: string): string {
@@ -60,6 +66,21 @@ function isMyTurn(state: UnoStateV2, playerId: string): boolean {
   return state.turnOrder[state.currentTurnIndex] === playerId;
 }
 
+function topOf(state: UnoStateV2): UnoCardV2 | undefined {
+  return state.discardPile[state.discardPile.length - 1];
+}
+
+// Client-only UI state: the wild card awaiting a color declaration. Module-level is
+// fine — one game shell per page. Cleared whenever it no longer matches the hand.
+let pendingWildCardId: string | null = null;
+
+function swatchRects(width: number, height: number): { color: Exclude<UnoColor, 'WILD'>; x: number; y: number }[] {
+  const totalW = SWATCH_COLORS.length * SWATCH_SIZE + (SWATCH_COLORS.length - 1) * SWATCH_GAP;
+  const x0 = width / 2 - totalW / 2;
+  const y = height / 2 + 70;
+  return SWATCH_COLORS.map((color, i) => ({ color, x: x0 + i * (SWATCH_SIZE + SWATCH_GAP), y }));
+}
+
 export const unoClient: ClientGameModule<UnoStateV2, UnoClientInput> = {
   manifest,
 
@@ -85,58 +106,123 @@ export const unoClient: ClientGameModule<UnoStateV2, UnoClientInput> = {
     const nameOf = (playerId: string): string =>
       target.seats.find(s => s.playerId === playerId)?.username ?? playerId;
 
-    // Status line
+    // Status line: turn, direction, effective color.
     ctx2d.fillStyle = '#00AA00';
     ctx2d.font = '12px "JetBrains Mono"';
     ctx2d.fillText(
-      `UNO | PHASE: ${target.phase} | TURN: ${currentPlayerId ? nameOf(currentPlayerId) : '-'}`
-      + (target.winnerId ? ` | WINNER: ${nameOf(target.winnerId)}` : ''),
+      `UNO | TURN: ${currentPlayerId ? nameOf(currentPlayerId) : '-'}`
+      + ` | DIR: ${target.direction === 1 ? '>>' : '<<'}`,
       20, 20,
     );
+    ctx2d.fillStyle = cardColor(target.currentColor);
+    ctx2d.fillText(`COLOR: ${target.currentColor}`, 20, 36);
 
     // Center: draw pile (back) + top discard (face)
     renderer.drawSprite('CARD_BACK', centerX - 80, centerY - 40);
-    if (target.discardPile.length > 0) {
-      const topCard = target.discardPile[target.discardPile.length - 1];
+    const topCard = topOf(target);
+    if (topCard) {
       preRenderCard(cache, topCard);
       renderer.drawSprite(topCard.id, centerX + 10, centerY - 40);
     }
 
-    // My hand across the bottom
+    // My hand across the bottom; illegal cards render dimmed on my turn.
     const myHand = target.hands[localPlayerId];
+    if (pendingWildCardId && !myHand?.find(c => c.id === pendingWildCardId)) {
+      pendingWildCardId = null; // stale (card played/game moved on)
+    }
     if (myHand) {
       const mine = isMyTurn(target, localPlayerId);
       ctx2d.fillStyle = mine ? '#33FF33' : '#00AA00';
       ctx2d.fillText(`YOUR HAND (YOUR TURN: ${mine ? 'YES' : 'NO'})`, 20, height - 120);
       myHand.forEach((card, idx) => {
         preRenderCard(cache, card);
-        renderer.drawSprite(card.id, HAND_X + idx * HAND_STEP, height - HAND_BOTTOM_OFFSET);
+        const x = HAND_X + idx * HAND_STEP;
+        const y = height - HAND_BOTTOM_OFFSET;
+        const legal = !mine || isLegalPlay(card, topCard, target.currentColor);
+        ctx2d.save();
+        ctx2d.globalAlpha = legal ? 1 : 0.35;
+        renderer.drawSprite(card.id, x, y);
+        ctx2d.restore();
+        if (pendingWildCardId === card.id) {
+          ctx2d.strokeStyle = '#FFFFFF';
+          ctx2d.strokeRect(x - 2, y - 2, CARD_W + 4, CARD_H + 4);
+        }
       });
     }
 
-    // Opponents: name + count and a row of card backs, top-left
+    // Wild color picker overlay.
+    if (pendingWildCardId) {
+      ctx2d.fillStyle = '#FFFFFF';
+      ctx2d.fillText('DECLARE A COLOR:', centerX - 60, centerY + 60);
+      for (const s of swatchRects(width, height)) {
+        ctx2d.fillStyle = cardColor(s.color);
+        ctx2d.fillRect(s.x, s.y, SWATCH_SIZE, SWATCH_SIZE);
+        ctx2d.strokeStyle = '#FFFFFF';
+        ctx2d.strokeRect(s.x, s.y, SWATCH_SIZE, SWATCH_SIZE);
+      }
+    }
+
+    // Opponents: name + count and a row of card backs, top-left. "UNO!" at 1 card.
     const opponents = target.turnOrder.filter(p => p !== localPlayerId);
     opponents.forEach((opp, oIdx) => {
-      const oppHand = target.hands[opp] ?? [];
+      const count = target.hands[opp]?.length ?? 0;
       ctx2d.fillStyle = opp === currentPlayerId ? '#FF3333' : '#AA0000';
-      ctx2d.fillText(`PLAYER: ${nameOf(opp)} (${oppHand.length} cards)`, 20, 50 + oIdx * 90);
-      for (let i = 0; i < oppHand.length; i++) {
+      ctx2d.fillText(
+        `PLAYER: ${nameOf(opp)} (${count} cards)${count === 1 ? '  UNO!' : ''}`,
+        20, 50 + oIdx * 90,
+      );
+      for (let i = 0; i < count; i++) {
         renderer.drawSprite('CARD_BACK', 20 + i * 20, 70 + oIdx * 90);
       }
     });
+
+    // Game over: winner + score table (engine tallies once on win).
+    if (target.winnerId) {
+      ctx2d.fillStyle = '#FFFF33';
+      ctx2d.font = '20px "JetBrains Mono"';
+      ctx2d.fillText(`WINNER: ${nameOf(target.winnerId)}`, centerX - 100, centerY - 80);
+      ctx2d.font = '12px "JetBrains Mono"';
+      if (target.scores) {
+        const ranked = Object.entries(target.scores)
+          .sort((a, b) => (a[0] === target.winnerId ? -1 : b[0] === target.winnerId ? 1 : a[1] - b[1]));
+        ranked.forEach(([playerId, pts], i) => {
+          ctx2d.fillStyle = playerId === target.winnerId ? '#FFFF33' : '#00AA00';
+          ctx2d.fillText(
+            `${playerId === target.winnerId ? '+' : '-'}${pts}  ${nameOf(playerId)}`,
+            centerX - 100, centerY - 56 + i * 16,
+          );
+        });
+      }
+    }
   },
 
-  // Legacy click mapping: deck rect ⇒ draw; hand row (rightmost card wins the
-  // overlap) ⇒ discard, declaring RED for wilds (color picker is ROADMAP 2a).
+  // Click mapping: swatches (while declaring) ⇒ finish the wild play; deck rect ⇒
+  // draw; hand row (rightmost card wins the overlap) ⇒ discard, wilds opening the
+  // color picker instead of sending immediately.
   mapPointer(ev: { x: number; y: number; button: number }, rc: RenderContext<UnoStateV2>): UnoClientInput | null {
     const { target, localPlayerId, ctx2d } = rc;
     const myHand = target.hands[localPlayerId];
-    if (!myHand || !isMyTurn(target, localPlayerId)) return null;
+    if (!myHand || !isMyTurn(target, localPlayerId)) {
+      pendingWildCardId = null;
+      return null;
+    }
 
     const width = ctx2d.canvas.width;
     const height = ctx2d.canvas.height;
     const centerX = width / 2;
     const centerY = height / 2;
+
+    if (pendingWildCardId) {
+      const cardId = pendingWildCardId;
+      for (const s of swatchRects(width, height)) {
+        if (ev.x >= s.x && ev.x <= s.x + SWATCH_SIZE && ev.y >= s.y && ev.y <= s.y + SWATCH_SIZE) {
+          pendingWildCardId = null;
+          return { type: 'ACT_DISCARD', playerId: localPlayerId, cardId, declaredColor: s.color };
+        }
+      }
+      pendingWildCardId = null; // any other click cancels the declaration
+      return null;
+    }
 
     // Draw pile hit-box (where renderFrame puts CARD_BACK)
     if (ev.x >= centerX - 80 && ev.x <= centerX - 80 + CARD_W
@@ -152,12 +238,12 @@ export const unoClient: ClientGameModule<UnoStateV2, UnoClientInput> = {
         const cardX = HAND_X + i * HAND_STEP;
         if (ev.x >= cardX && ev.x <= cardX + CARD_W) {
           const card = myHand[i];
-          return {
-            type: 'ACT_DISCARD',
-            playerId: localPlayerId,
-            cardId: card.id,
-            declaredColor: card.color === 'WILD' ? 'RED' : undefined,
-          };
+          if (!isLegalPlay(card, topOf(target), target.currentColor)) return null;
+          if (card.color === 'WILD') {
+            pendingWildCardId = card.id;
+            return null;
+          }
+          return { type: 'ACT_DISCARD', playerId: localPlayerId, cardId: card.id };
         }
       }
     }

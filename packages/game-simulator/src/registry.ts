@@ -2,9 +2,11 @@
 // bot support; the new-game scaffolder does NOT touch this file.
 
 import type { ServerGameModule } from "@ascii-game/game-engine-sdk";
+import { unoServer } from "@ascii-game/game-uno/engine";
 import { zombieServer } from "@ascii-game/game-zombie-invasion/engine";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const SimRegistry: Record<string, ServerGameModule<any, any, any>> = {
   "zombie-invasion": zombieServer,
+  "uno": unoServer,
 };

@@ -22,10 +22,14 @@ export interface RoomOptions {
   maxFrameBytes: number;
   rateLimit: { capacity: number; refillPerSecond: number };
   now: () => number;
+  /** Wall-ms per turn-based bot think "scheduler tick" (docs/BOTS.md §1.5: think
+   *  delay is a deterministic tick COUNT; only its wall pacing lives here). */
+  botSchedulerTickMs: number;
 }
 
 interface BotSeat<TState, TInput> {
   playerId: string;
+  difficulty: BotDifficulty;
   controller: IBotController<TState, TInput> | null;
   prng: PRNG;
 }
@@ -47,6 +51,7 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
   private readonly buckets = new Map<string, TokenBucket>();
   private readonly leaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
+  private botTurnTimer: ReturnType<typeof setTimeout> | null = null;
   private queue: TInput[] = [];
   private readonly bots: BotSeat<TState, TInput>[] = [];
   private destroyed = false;
@@ -81,6 +86,7 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
       );
       this.bots.push({
         playerId,
+        difficulty,
         controller: module.createBot ? module.createBot(seat, difficulty, config) : null,
         prng,
       });
@@ -158,7 +164,9 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
     this.syncStore();
     if (this.humanCount() === 0) {
       this.onEmpty(this.roomId);
+      return;
     }
+    this.maybeScheduleBotTurn(); // the leaver may have held the turn
   }
 
   public destroy(): void {
@@ -166,6 +174,7 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
     for (const t of this.leaveTimers.values()) clearTimeout(t);
     this.leaveTimers.clear();
     if (this.turnTimer) clearTimeout(this.turnTimer);
+    if (this.botTurnTimer) clearTimeout(this.botTurnTimer);
     for (const ws of this.sockets.values()) ws.close(4001, "room closed");
     this.sockets.clear();
     this.store.deleteRoom(this.roomId, this.config.gameId)
@@ -256,6 +265,7 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
     this.store.setRoomStatus(this.roomId, "PLAYING")
       .catch(e => this.log.error("store setRoomStatus failed", { roomId: this.roomId, error: String(e) }));
     this.armTurnTimer();
+    this.maybeScheduleBotTurn();
   }
 
   // --- simulation --------------------------------------------------------------
@@ -295,6 +305,42 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
       return;
     }
     this.armTurnTimer();
+    this.maybeScheduleBotTurn();
+  }
+
+  /** Turn-based bot driver (docs/BOTS.md §1.5): whenever the turn lands on a bot
+   *  seat, wait a deterministic think-delay drawn from the seat's PRNG, then apply
+   *  its onTurn through the same validation as humans. The 45 s SYS_TURN_TIMEOUT
+   *  stays armed as the backstop if the bot passes or emits something invalid. */
+  private maybeScheduleBotTurn(): void {
+    if (this.module.manifest.config.tickRateHz > 0) return;
+    const turnFn = this.module.currentTurnPlayerId;
+    if (!turnFn || this.state.phase !== "PLAYING") return;
+    if (this.botTurnTimer) {
+      clearTimeout(this.botTurnTimer);
+      this.botTurnTimer = null;
+    }
+    const bot = this.bots.find(b => b.playerId === turnFn(this.state));
+    if (!bot?.controller?.onTurn) return;
+
+    const profile = this.module.manifest.config.botSupport?.profiles[bot.difficulty];
+    const delayTicks = profile
+      ? bot.prng.rangeFixed(profile.thinkDelayTicksMin, profile.thinkDelayTicksMax)
+      : 1;
+    this.botTurnTimer = setTimeout(() => {
+      this.botTurnTimer = null;
+      if (this.destroyed || this.state.phase !== "PLAYING") return;
+      if (turnFn(this.state) !== bot.playerId) return; // turn moved (raced a timeout)
+      const input = bot.controller!.onTurn!(this.state, this.tick, bot.prng);
+      if (input) {
+        input.playerId = bot.playerId;
+        if (this.engine.validateInput({ playerId: bot.playerId, username: "" }, input, this.state)) {
+          this.applyEventDriven([input]);
+          return;
+        }
+        this.reject(bot.playerId, "bot input rejected by engine validateInput");
+      }
+    }, delayTicks * this.opts.botSchedulerTickMs);
   }
 
   private armTurnTimer(): void {

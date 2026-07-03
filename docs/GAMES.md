@@ -36,14 +36,14 @@
 
 ## Terminal UNO (`uno`)
 
-**Status:** Partial — Classic UNO: shed your hand by matching the discard pile; wilds declare the next color. First empty hand wins.
+**Status:** Implemented — Classic UNO: match the discard pile by color or value; SKIP/REVERSE/DRAW_2 and wilds play with full effects; wilds declare the next color. First empty hand wins the pot.
 
 | | |
 |---|---|
 | Type | TURN_BASED |
 | Tick rate | event-driven (turn-based) |
 | Players | 2–10 |
-| Bots | not supported yet |
+| Bots | up to 9 (EASY, MEDIUM, HARD, INSANE) |
 | Map | — |
 | Persistence | REDIS_SNAPSHOT |
 
@@ -52,7 +52,8 @@
 | Input | Action |
 |---|---|
 | Click the draw pile (center-left card back) | Draw a card (advances your turn) |
-| Click a card in your hand | Play that card (wilds declare RED for now) |
+| Click a card in your hand | Play that card (must match color or value) |
+| Click a color swatch (after clicking a wild) | Declare the wild's color |
 
 **Balance** *(source: `packages/games/uno/src/manifest.ts`)*
 
@@ -61,6 +62,8 @@
 | `initialCardsPerPlayer` | `7` |
 | `drawPenaltyCount` | `2` |
 | `wildPenaltyCount` | `4` |
+| `actionCardPoints` | `20` |
+| `wildCardPoints` | `50` |
 
 ## Age of Empires 1 ASCII Edition (`aoe-1`)
 
