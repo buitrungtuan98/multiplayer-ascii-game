@@ -163,9 +163,9 @@
 | `groundSpeedFixed` | `200` |
 | `flySpeedFixed` | `400` |
 
-## Chicken Invaders ASCII (`chicken-invaders`)
+## ASCII Shooter (`chicken-invaders`)
 
-**Status:** Implemented — Chicken Invaders-style fixed shooter: formations of chickens sweep overhead in SWAY/WHEEL/DIVE patterns, eggs rain down, drops upgrade your gun, and a boss arrives every 5th wave. Endless co-op waves — shared defeat, score is the goal.
+**Status:** Implemented — ASCII Shooter (inspired by Chicken Invaders): a 100-level fixed-shooter campaign. Alien formations sweep overhead in SWAY/WHEEL/DIVE patterns, six enemy kinds ramp in, a mini-boss every 5th level and a segmented main boss every 10th (its weak point drifts as it loses parts), with bonus rounds between. Four upgradeable weapons with an overheat gauge; co-op 1–4, mobile joystick + desktop mouse/keyboard.
 
 | | |
 |---|---|

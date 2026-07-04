@@ -6,7 +6,7 @@ import type { ChickenInvadersBalance } from "@ascii-game/shared-types/games/chic
 export const manifest: GameManifest<ChickenInvadersBalance> = {
   config: {
     gameId: "chicken-invaders",
-    gameTitle: "Chicken Invaders ASCII",
+    gameTitle: "ASCII Shooter",
     gameType: "LOCKSTEP_REALTIME",
     tickRateHz: 30,
     maxPlayers: 4,
@@ -174,9 +174,11 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
   },
   docs: {
     description:
-      "Chicken Invaders-style fixed shooter: formations of chickens sweep overhead in "
-      + "SWAY/WHEEL/DIVE patterns, eggs rain down, drops upgrade your gun, and a boss "
-      + "arrives every 5th wave. Endless co-op waves — shared defeat, score is the goal.",
+      "ASCII Shooter (inspired by Chicken Invaders): a 100-level fixed-shooter campaign. "
+      + "Alien formations sweep overhead in SWAY/WHEEL/DIVE patterns, six enemy kinds ramp "
+      + "in, a mini-boss every 5th level and a segmented main boss every 10th (its weak "
+      + "point drifts as it loses parts), with bonus rounds between. Four upgradeable "
+      + "weapons with an overheat gauge; co-op 1–4, mobile joystick + desktop mouse/keyboard.",
     controls: [
       { input: "A/D hoặc ←/→ (giữ phím)", action: "Di chuyển tàu", device: "desktop" },
       { input: "Di chuột trên màn chơi", action: "Tàu bay theo con trỏ", device: "desktop" },
@@ -203,14 +205,14 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
   sprites: {
     SHIP: { text: "/-A-\\", color: "#33FFFF" },
     SHIP_RESPAWN: { text: "/-A-\\", color: "#555555" },
-    // Enemy kinds (all ASCII): GRUNT/SWARM/TANK/DIVER/SHOOTER/PHANTOM.
-    CHICKEN: { text: "('>\n//\\", color: "#FFFF33", frames: ["('>\n//\\", "('>\n\\\\/"] }, // GRUNT
-    SWARM: { text: "vv", color: "#AAFF33", frames: ["vv", "ww"] },
-    TANK: { text: "[#]\n{#}", color: "#FF8833", frames: ["[#]\n{#}", "{#}\n[#]"] },
-    DIVER: { text: "\\o/", color: "#33FFAA", frames: ["\\o/", "/o\\"] },
-    SHOOTER: { text: "<*>", color: "#FF5599", frames: ["<*>", ">*<"] },
-    PHANTOM: { text: "(~)", color: "#AA88FF", frames: ["(~)", "(-)"] },
-    EGG: { text: "o", color: "#FFFFFF" },
+    // Enemy kinds — all ASCII aliens (GRUNT/SWARM/TANK/DIVER/SHOOTER/PHANTOM).
+    CHICKEN: { text: "/oo\\\n\\--/", color: "#66FF66", frames: ["/oo\\\n\\--/", "\\oo/\n/--\\"] }, // GRUNT alien
+    SWARM: { text: ".oo.", color: "#AAFF33", frames: [".oo.", "'oo'"] },
+    TANK: { text: "[==]\n<##>", color: "#FF8833", frames: ["[==]\n<##>", "<##>\n[==]"] },
+    DIVER: { text: "\\vv/", color: "#33FFAA", frames: ["\\vv/", "/vv\\"] },
+    SHOOTER: { text: "{oo}", color: "#FF5599", frames: ["{oo}", "}oo{"] },
+    PHANTOM: { text: "(~~)", color: "#AA88FF", frames: ["(~~)", "(--)"] },
+    EGG: { text: "*", color: "#FF66FF" }, // alien plasma bolt
     SHOT: { text: "|", color: "#33FF33" },
     METEOR: { text: "*#*", color: "#BBBBBB", frames: ["*#*", "#*#"] },
     MISSILE_DROP: { text: "!", color: "#FF9933" },

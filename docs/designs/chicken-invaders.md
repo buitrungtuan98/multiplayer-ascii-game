@@ -1,86 +1,92 @@
-# Game Design — Chicken Invaders (ASCII)
+# Game Design — ASCII Shooter (gameId: chicken-invaders)
 
 | | |
 |---|---|
-| **Status** | **Implemented** (2026-07-03, [ROADMAP.md](../ROADMAP.md) 2c) — built with `pnpm new-game` exactly as §6 demanded: one folder + scaffolder-inserted registry lines, zero new server code, ~1.1k LoC (on budget). Deltas: types live at `shared-types/src/games/chicken-invaders.ts` (subpath export); state field names differ slightly (see the package); drops/missiles per §3. The framework acceptance test **passed**. |
-| **Purpose** | Besides being a game: the framework's **acceptance test** — it must require ~1 folder + registry lines and zero new server code (§4) |
-| **Pattern** | This document establishes the per-game design-doc template (`docs/designs/<gameId>.md`) for future titles |
+| **Status** | **Implemented** (ROADMAP 4B). Display-only rename of the former "Chicken Invaders" title — the `gameId`, package, routing, topology, and Redis keys stay `chicken-invaders` (rename blast-radius vs value; see ROADMAP decision log 2026-07-04). |
+| **Purpose** | Besides being a game: the framework's **acceptance test** — one folder + registry lines, zero new server code. The 4B upgrade also proved the framework's *reusable* seams (per-room `gameOptions`, RAM stats, joystick contract, sound manager, progression curves). |
+| **Pattern** | This document is the per-game design-doc template (`docs/designs/<gameId>.md`). It describes **as-built** behavior; the source of truth for exact shapes is `packages/shared-types/src/games/chicken-invaders.ts` + `packages/games/chicken-invaders/src/`. |
 
-A Chicken Invaders–style fixed-shooter: ships at the bottom, formations of chickens sweeping above, eggs falling, food and power-ups dropping, a boss every few waves. Co-op 1–4 players; single-player = 1 human + optional wingman bots ([BOTS.md §2.4](../BOTS.md)).
+An ASCII fixed-shooter (inspired by Chicken Invaders): ships at the bottom, alien formations sweeping above, plasma raining down, drops upgrading your gun, mini/main bosses, and bonus rounds — a **100-level campaign**. Co-op 1–4; single-player = 1 human + optional wingman bots ([BOTS.md §2.4](../BOTS.md)).
 
 ## 1. Registry entry
 
 | Field | Value |
 |---|---|
-| `gameId` | `chicken-invaders` |
+| `gameId` | `chicken-invaders` (unchanged) · `gameTitle` `"ASCII Shooter"` |
 | `gameType` | `LOCKSTEP_REALTIME`, `tickRateHz: 30` |
 | `maxPlayers` / `minPlayersToStart` | 4 / 1 |
 | `mapDimensions` | `{ x: 80000, y: 50000 }` (80×50 cells, fixed-point ×1000) |
-| `seedPolicy` | `RANDOM_PER_ROOM` |
-| `persistence` | `EPHEMERAL` |
+| `seedPolicy` / `persistence` | `RANDOM_PER_ROOM` / `EPHEMERAL` |
+| `inputPolicy` | `{ ratePerSecond: 10, burst: 20 }` (held-state inputs need headroom) |
+| `checkpoint` | `{ maxStartLevel: 100 }` (lobby offers "start from level N" per player name) |
 | `botSupport` | `maxBots: 3`, profiles EASY→INSANE (wingman) |
 
-## 2. State (`packages/shared-types/src/chicken-invaders.ts`)
+## 2. State (`packages/shared-types/src/games/chicken-invaders.ts`, `ChickenInvadersStateV3`)
 
-Extends `BaseGameState` (`phase`, `seats`, `rngState`, `tick`):
+Extends `BaseGameState` (`phase`, `seats`, `rngState`, `tick`). Key fields:
+- `players[]` — `x` (fixed-point; y is `shipYFixed`), `lives`, `score`, `weaponType` (`BLASTER|SPREAD|LASER|TESLA`), `weaponLevel 1..4`, `missiles`, `food` (accumulator), `fireCooldownUntil`, `respawnUntil`, `shieldUntil`, `heat`/`overheatUntil`, and held-input intent `heldDir`/`moveTargetX` (−1 = none)/`autoFire`.
+- `wave` — `index` (campaign level 1..100), `mode` (`FORMATION|MINI_BOSS|MAIN_BOSS|BONUS_METEOR|BONUS_GIFT`), `patternId`, `phaseTick`, `speedPermille` + `hpScalePermille` (stamped at spawn), `chickens[]` (`slotCol/slotRow/hp/k` kind id), `diveChickenId`, `graceUntilTick`, `endTick` (bonus timer).
+- `boss | null` — `kind` (`MINI|MAIN`), `hp/maxHp`, `x/y/phase`, `speedPermille`, `nextFireTick`, `burstLeft`, `segSeed` (seeds the deterministic segment erosion + weak-point walk).
+- `playerShots[]` (`vx?/vy?/pierceLeft?/lastHitId?`), `eggs[]` (`vx?` for aimed shots), `drops[]` (`GIFT|FOOD|MISSILE|SHIELD`, `weaponType?`), `meteors[]`, `arcs[]` (tesla render, reset each tick), `outcome` (`VICTORY|DEFEAT|null`), `nextEntityId`.
 
-```ts
-players:     { playerId: string; x: number; lives: number; score: number;
-               weaponLevel: 1|2|3|4; missiles: number;
-               fireCooldown: number; respawnTimer: number }[];   // ship y is fixed near bottom
-wave:        { index: number; patternId: number; originX: number; originY: number;
-               phaseTick: number; chickens: { id: number; slotCol: number;
-               slotRow: number; hp: number }[] };
-boss:        { hp: number; maxHp: number; x: number; y: number; phase: number } | null;
-playerShots: { id: number; x: number; y: number; vx: number; vy: number; dmg: number }[];
-eggs:        { id: number; x: number; y: number; vy: number }[];
-drops:       { id: number; x: number; y: number; vy: number; kind: 'GIFT'|'FOOD'|'MISSILE' }[];
-nextEntityId: number;
-```
+**Derived positions (determinism policy §3):** enemy and boss-segment positions are pure integer functions of `(patternId, scaledPhase, slot/segment)` — `chickenPos`, `formationOrigin`, `bossSegments` — used identically by engine and client. The formation clock is scaled by `speedPermille` (`scaledPhase`, with boundary-crossing detection so period triggers don't alias at high speed). No `Math.sin`/`Math.random` in the engine; randomness is the in-state PRNG only.
 
-**Key design decision — chicken positions are derived, not stored:** `pos(chicken) = formationOrigin(patternId, phaseTick) + slotOffset(slotCol, slotRow)`. Pattern functions are pure integer functions in the engine:
+## 3. Inputs & held-state model (ROADMAP 4B-5)
 
-- **SWAY** — triangle-wave x-oscillation + slow descent;
-- **WHEEL** — circular orbit from a precomputed integer sin/cos table (no `Math.sin` — determinism policy §3);
-- **DIVE** — a PRNG-selected chicken leaves formation on a scripted arc and returns.
+`ChickenInvadersClientInput`: `MOVE {dx}` (legacy nudge, kept one release) · `MOVE_DIR {dir}` (held; engine applies `shipSpeedFixed` every tick) · `MOVE_TO {x}` (walk toward a pointer/finger target) · `FIRE` · `SET_AUTOFIRE {on}` · `USE_MISSILE`. Held intent is applied in the reduce's per-player step, gated off for disconnected seats and cleared on final death. This makes mobile auto-fire cost ~2 frames per gesture and fixes the OS-key-repeat rate-limit drop at the root.
 
-This keeps serialized state tiny (a formation is one origin + per-chicken hp) and formations perfectly deterministic. Egg-laying: each tick, each chicken rolls the in-state PRNG against `eggRatePermille(waveIndex)`.
+## 4. Difficulty curves (ROADMAP 4B-6 — exact product formulas, integer permille)
 
-## 3. Inputs and rules
+Reusable helpers in `game-engine-sdk/src/progression.ts`; game-specific wrappers in `src/campaign.ts`.
 
-```ts
-type ChickenInput = { playerId: string } & (
-  | { type: 'MOVE'; dx: -1 | 0 | 1 }        // applies shipSpeedFixed that tick, clamped to map
-  | { type: 'FIRE' }                        // 1/2/3/5 shots by weaponLevel, if fireCooldown === 0
-  | { type: 'USE_MISSILE' }                 // clears all eggs + missileDamage to everything on screen
-);
-```
-
-- Chicken death → score + PRNG drop roll (GIFT = weapon level up; FOOD = score; MISSILE = +1 missile).
-- Egg hits ship → lose a life, drop weapon level one step, `respawnTimer` with brief invulnerability.
-- Wave cleared → `wave.index + 1`, new pattern, scaled hp/egg rate; every `bossEveryNWaves` waves a boss replaces the formation.
-- **Win/lose:** endless waves; per-player `lives`; shared defeat when all players are out — score is the outcome metric. Works day one in single-player (1 human + wingman bots).
-
-## 4. Balance sheet (typed `ChickenBalance`, delivered via `RoomInitConfig.balance`)
-
-`shipSpeedFixed: 1500` · `fireCooldownTicks: [8,7,6,5]` (by weapon level) · `chickenBaseHp: 2000` · `chickenHpPerWave: 500` · `eggRatePermilleBase: 3` (+1/wave, cap 15) · `eggFallSpeed: 800` · `dropRatesPermille: {gift: 120, food: 300, missile: 40}` · `bossEveryNWaves: 5` · `bossHp: 60000 + 20000×bossIndex` · `livesStart: 3` · `respawnTicks: 60` · `scoreTable: {chicken: 100, boss: 5000, food: 50}` · `wavePatterns: [...]`.
-
-## 5. Sprites (data-driven `SpriteManifest`)
-
-Ship `/-A-\` · chicken (2 rows) `('>` / `//\` with 2 animation frames · egg `o` · shot `|` · missile `!` · drumstick `&` · gift `?` · boss = 5×3 block of `@`/`W`. Colors from the existing ui-ascii palette.
-
-## 6. The minimal-boilerplate proof
-
-Every artifact the framework requires, with LoC estimates:
-
-| Artifact | Path | est. LoC |
+| Quantity | Formula | Implementation |
 |---|---|---|
-| Types | `packages/shared-types/src/chicken-invaders.ts` (+1 export line) | 80 |
-| Engine (`initState`/`onPlayerJoin`/`reduce`/`isGameOver` + pattern fns) | `packages/games/chicken-invaders/src/engine.ts` | 450 |
-| Wingman bot | `packages/games/chicken-invaders/src/bot.ts` | 120 |
-| Tests (golden + wave-pattern units) | `packages/games/chicken-invaders/test/` | 120 |
-| Manifest (config + profiles + sprites + docs meta) | `packages/games/chicken-invaders/src/manifest.ts` | 70 |
-| Registry wiring (4 anchor lines + compose service — inserted by `pnpm new-game`) | various | 10 |
-| Client module (render + input map + HUD) | `packages/games/chicken-invaders/src/client.ts` | 250 |
+| Enemy HP | Base×(1+0.15ΔL+0.002ΔL²) | `hpMult = 1000 + 150(L−1) + 2(L−1)²` (L100 = 35452‰) |
+| Enemy speed | Base×(1+0.03ΔL), cap ×2.5 | `speedMult = min(1000+30(L−1), 2500)` (cap binds from L51), applied to the scaled clock |
+| Enemy fire | Base_CD/(1+0.02ΔL), min 0.5 s | formation = probabilistic micro-rate `×(1+0.02ΔL)`; **bosses = explicit cooldown** `max(15 ticks, base×1000/rateMult)` |
 
-**≈ 1,100 LoC total, zero new server code, zero new infrastructure.** The generic runtime, seats, bots-in-loop, interpolation, docgen entry, and simulator all come for free. If building this game requires touching anything outside its folder besides the scaffolder-inserted registry lines, that is a framework defect — file it as such.
+Co-op scaling: enemy HP ×(1 + 0.35 × extra living players), stamped at spawn (`coopHpPerExtraPlayerPermille`). Player damage curve: +1.2 %/level (`playerDamageLevelPermillePerLevel`) — the tuning lever against the quadratic HP. Set either knob to 0 for pure-spec behavior.
+
+## 5. Level composition (`campaign.ts`, PRNG-free)
+
+`levelMode(L)`: main boss at L%10, mini-boss at L%5, a bonus round the level after each main boss (11 meteor, 21 gift, alternating), else formation. Six enemy kinds ramp in by intro-level + divisor and are placed deterministically (`slotKind`): **GRUNT** (baseline) · **SWARM** (weak, fast fire) · **TANK** (top row, ×3 HP) · **DIVER** (dives on the scaled clock) · **SHOOTER** (aimed plasma) · **PHANTOM** (phases in/out — untargetable and silent while hidden). Composition is rng-free so formations are predictable and never perturb the PRNG stream.
+
+## 6. Bosses — segmented ASCII, moving weak point (ROADMAP 4B-6)
+
+The body is a `bossSegCols × bossSegRows` grid of ASCII segments derived from `hp/maxHp` + `segSeed`:
+- **Partial destruction (Space-Invaders style):** as HP drops, segments erode away in a fixed per-boss order (holes let shots pass through); at most `bossErosionPermille` of the body erodes, so it never fully vanishes before death.
+- **Weak point:** re-selected among the surviving segments each 10 % HP bucket (`bossWeakHitPermille` ×2.5 damage vs `bossBodyHitPermille` ×0.6 elsewhere); the client flashes it. Boss fire erupts from the weak segment's column.
+- **Mini-boss** (÷5): ×5 grunt HP + a grunt escort row, aimed single eggs. **Main boss** (÷10): ×15 HP; below 50 % HP it **enrages** — switches from an aimed 3-burst to a 7-egg spread and sweeps/fires faster (enrage is derived from HP, never a stored flag, so late-join/round-trip can't desync it). Clearing the level-100 main boss sets `outcome = 'VICTORY'`.
+
+## 7. Weapons, overheat & drops (ROADMAP 4B-7)
+
+Four weapons (per-level `damage`/`cooldown`/`heatPerShot` + model params in the balance sheet): **BLASTER** parallel pellets · **SPREAD** fan (`vx`) · **LASER** piercing beam (`vy`, `pierceLeft`, one hit/entity via `lastHitId`) · **TESLA** hitscan chaining to nearby enemies (writes `arcs`). **Overheat:** each volley adds heat; idle guns bleed it; hitting the 1000‰ gauge locks the gun for `overheatLockTicks`. Heavy/fast weapons overheat under sustained fire; a weak BLASTER L1 never does. **Drops:** GIFT carries a weapon type (same type → +1 level cap 4, different → switch keeping level, death → −1 level keeping type); SHIELD = timed invuln with guns hot; FOOD accumulates (12 → +missile, 40 → +life). Missile kills roll no drops.
+
+## 8. Win / lose & bonus rounds
+
+Endless is replaced by a bounded campaign: `isGameOver` returns true once `outcome` is set — `VICTORY` on clearing level 100, `DEFEAT` (`??=`, so a same-tick clear wins the tie) when all players are dead. Bonus rounds (`BONUS_METEOR`: destructible falling meteors, food-heavy drops; `BONUS_GIFT`: gift-rain) end on a timer (`endTick`) — structural liveness even with idle bots.
+
+## 9. System integration (RAM, ROADMAP 4B-2/3/4)
+
+Server-authoritative, all in the existing in-memory Redis (no accounts, no browser storage; resets on restart):
+- **Leaderboards** day/week/month — the worker writes each human's `{score, level}` at `Room.finish()` via `ServerGameModule.extractResult`; the lobby serves `GET /api/leaderboard?gameId&period`.
+- **Play counts** — `plays:<gameId>` INCR on create/join; both catalogs sort by `GET /api/game-stats`.
+- **Checkpoints** — highest level reached, keyed by normalized player name (`GET /api/checkpoint`); the lobby's start-level selector offers 1..unlocked and threads `options.startLevel` → Redis `gameOptions` → `RoomInitConfig.gameOptions` → `onGameStart` (clamped 1..100). *Multiplayer note:* leaderboard rows and checkpoints are per-name; anyone joining a friend's high-level room unlocks up to that level locally — casual by design.
+
+## 10. Controls & audio
+
+Desktop: hold A/D or ←/→ to move, mouse-follow steering, hold left-click / Space to fire, right-click / M for missile. Mobile: a viewport-fixed analog joystick (auto-fires while engaged) + a TÊN LỬA button; canvas fits the viewport, zoom locked. Audio: vendored **ZzFX** (MIT, procedural, no asset files) via a `SoundManager` with MUSIC/GUN/ENEMY/BOSS/UI channels + master, toggled in the ⚙ settings panel (prefs in sessionStorage), unlocked on first gesture.
+
+## 11. Artifacts
+
+| Artifact | Path |
+|---|---|
+| Types + schema | `packages/shared-types/src/games/chicken-invaders.ts`, `src/schemas/chicken-invaders.ts` |
+| Engine + campaign + weapons | `packages/games/chicken-invaders/src/{engine,campaign,weapons}.ts` |
+| Client (render + input + sound) | `packages/games/chicken-invaders/src/client.ts` |
+| Wingman bot | `packages/games/chicken-invaders/src/bot.ts` |
+| Manifest (balance/curves/weapons/sounds/sprites) | `packages/games/chicken-invaders/src/manifest.ts` |
+| Reusable seams | `game-engine-sdk/src/progression.ts`, `game-client-sdk/src/{joystick,audio}`, `game-configs`/`server-runtime` gameOptions + stats |
+| Tests | `packages/games/chicken-invaders/test/`, `packages/game-simulator/test/simulate.test.ts` |
+
+Golden hash is re-pinned on every behavior change (history in `test/engine.test.ts`); the 10k-tick simulator run must stay deterministic.

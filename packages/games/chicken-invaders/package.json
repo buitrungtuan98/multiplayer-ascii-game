@@ -1,7 +1,7 @@
 {
   "name": "@ascii-game/game-chicken-invaders",
   "version": "1.0.0",
-  "description": "Chicken Invaders ASCII: manifest, engine, bot, and client module",
+  "description": "ASCII Shooter (package id chicken-invaders): manifest, engine, bot, and client module",
   "exports": {
     "./manifest": "./src/manifest.ts",
     "./engine": "./src/engine.ts",
