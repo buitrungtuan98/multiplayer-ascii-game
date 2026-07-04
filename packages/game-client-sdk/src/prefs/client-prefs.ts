@@ -7,6 +7,9 @@
 export interface ClientPrefs {
   /** Client-side movement prediction for the local ship (0-latency input feel). */
   predict: boolean;
+  /** Suppress screen shake / particles / flashes (accessibility). Wired in a later
+   *  pass; effects read it now and default to motion-on when absent. */
+  reduceMotion?: boolean;
 }
 
 const PREFS_KEY = "asciigame:clientprefs";
