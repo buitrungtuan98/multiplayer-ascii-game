@@ -50,6 +50,10 @@ describe("shared stats contract", () => {
     expect(parseGameOptions(JSON.stringify({ difficulty: "INSANE" }))).toBeUndefined();
     expect(parseGameOptions(JSON.stringify({ startLevel: 5, difficulty: "HARD" })))
       .toEqual({ startLevel: 5, difficulty: "HARD" });
+    // challenge (4B++): DAILY/WEEKLY carried; garbage dropped
+    expect(parseGameOptions(JSON.stringify({ challenge: "DAILY" }))).toEqual({ challenge: "DAILY" });
+    expect(parseGameOptions(JSON.stringify({ challenge: "WEEKLY" }))).toEqual({ challenge: "WEEKLY" });
+    expect(parseGameOptions(JSON.stringify({ challenge: "MONTHLY" }))).toBeUndefined();
   });
 });
 
@@ -66,6 +70,22 @@ describe("MemoryRoomStore stats semantics (mirror of Redis ZADD GT / monotonic S
       expect(board.get("anna")).toBe(900);
       expect(board.size).toBe(1); // case-variants dedupe to one member
     }
+  });
+
+  test("recordResults with a challenge also ranks on the dedicated board (4B++)", async () => {
+    const store = new MemoryRoomStore();
+    const now = new Date("2026-07-04T01:30:00Z");
+    await store.recordResults("g1", [{ name: "Duy", score: 700 }], now, "DAILY");
+    const stamps = periodStamps(now);
+    // The normal period boards still get it...
+    expect(store.boards.get(StatsKeys.leaderboard("g1", "day", stamps.day))!.get("duy")).toBe(700);
+    // ...plus the DAILY challenge board (keyed by the day stamp)...
+    expect(store.boards.get(StatsKeys.challenge("g1", "DAILY", stamps.day))!.get("duy")).toBe(700);
+    // ...but NOT the weekly challenge board.
+    expect(store.boards.get(StatsKeys.challenge("g1", "WEEKLY", stamps.week))).toBeUndefined();
+    // A non-challenge run writes no challenge board at all.
+    await store.recordResults("g1", [{ name: "Lan", score: 400 }], now);
+    expect(store.boards.get(StatsKeys.challenge("g1", "DAILY", stamps.day))!.get("lan")).toBeUndefined();
   });
 
   test("saveCheckpoint is monotonic and ignores garbage", async () => {

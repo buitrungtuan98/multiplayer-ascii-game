@@ -3,7 +3,7 @@
 // rooms:index:<gameId> set — never redis.keys() (F-17).
 
 import Redis from "ioredis";
-import type { BotDifficulty, GameRoomOptions, LeaderboardPeriod } from "@ascii-game/shared-types";
+import type { BotDifficulty, ChallengePeriod, GameRoomOptions, LeaderboardPeriod } from "@ascii-game/shared-types";
 import {
   CHECKPOINT_TTL_SECONDS, LEADERBOARD_TTL_SECONDS, StatsKeys, normalizeStatsName, periodStamps,
 } from "@ascii-game/shared-types";
@@ -37,6 +37,12 @@ export function parseGameOptions(raw: string | undefined | null): GameRoomOption
     if (difficulty === "EASY" || difficulty === "HARD") {
       out.difficulty = difficulty;
     }
+    // Seed-challenge marker (4B++): the engine ignores it, but recordResults uses it
+    // to also rank the run on the dedicated challenge board.
+    const challenge = (parsed as { challenge?: unknown }).challenge;
+    if (challenge === "DAILY" || challenge === "WEEKLY") {
+      out.challenge = challenge;
+    }
     return Object.keys(out).length > 0 ? out : undefined;
   } catch {
     return undefined;
@@ -57,8 +63,10 @@ export interface RoomStore {
   loadState(roomId: string): Promise<string | null>;
   deleteRoom(roomId: string, gameId: string): Promise<void>;
   // --- RAM stats (ROADMAP 4B-2): day/week/month boards + name-keyed checkpoints ---
-  /** ZADD GT into the current day/week/month boards (each name keeps its best). */
-  recordResults(gameId: string, entries: ResultWrite[], now: Date): Promise<void>;
+  /** ZADD GT into the current day/week/month boards (each name keeps its best).
+   *  When `challenge` is set (4B++), the run also ranks on the dedicated shared-seed
+   *  challenge board for the matching period. */
+  recordResults(gameId: string, entries: ResultWrite[], now: Date, challenge?: ChallengePeriod): Promise<void>;
   /** Monotonic max of the highest campaign level reached by this player name. */
   saveCheckpoint(gameId: string, name: string, level: number): Promise<void>;
 }
@@ -115,12 +123,21 @@ export class RedisRoomStore implements RoomStore {
     await this.redis.publish("lobby_updates", "update");
   }
 
-  public async recordResults(gameId: string, entries: ResultWrite[], now: Date): Promise<void> {
+  public async recordResults(gameId: string, entries: ResultWrite[], now: Date, challenge?: ChallengePeriod): Promise<void> {
     if (entries.length === 0) return;
     const stamps = periodStamps(now);
     const pipeline = this.redis.multi();
     for (const period of Object.keys(stamps) as LeaderboardPeriod[]) {
       const key = StatsKeys.leaderboard(gameId, period, stamps[period]);
+      for (const e of entries) {
+        const name = normalizeStatsName(e.name);
+        if (name) pipeline.zadd(key, "GT", e.score, name);
+      }
+      pipeline.expire(key, LEADERBOARD_TTL_SECONDS[period]);
+    }
+    if (challenge) {
+      const period: LeaderboardPeriod = challenge === "DAILY" ? "day" : "week";
+      const key = StatsKeys.challenge(gameId, challenge, stamps[period]);
       for (const e of entries) {
         const name = normalizeStatsName(e.name);
         if (name) pipeline.zadd(key, "GT", e.score, name);
@@ -174,16 +191,22 @@ export class MemoryRoomStore implements RoomStore {
   public boards = new Map<string, Map<string, number>>();
   public checkpoints = new Map<string, number>();
 
-  public async recordResults(gameId: string, entries: ResultWrite[], now: Date): Promise<void> {
+  public async recordResults(gameId: string, entries: ResultWrite[], now: Date, challenge?: ChallengePeriod): Promise<void> {
     const stamps = periodStamps(now);
-    for (const period of Object.keys(stamps) as LeaderboardPeriod[]) {
-      const key = StatsKeys.leaderboard(gameId, period, stamps[period]);
+    const writeBoard = (key: string) => {
       const board = this.boards.get(key) ?? new Map<string, number>();
       for (const e of entries) {
         const name = normalizeStatsName(e.name);
         if (name && e.score > (board.get(name) ?? -Infinity)) board.set(name, e.score);
       }
       this.boards.set(key, board);
+    };
+    for (const period of Object.keys(stamps) as LeaderboardPeriod[]) {
+      writeBoard(StatsKeys.leaderboard(gameId, period, stamps[period]));
+    }
+    if (challenge) {
+      const period: LeaderboardPeriod = challenge === "DAILY" ? "day" : "week";
+      writeBoard(StatsKeys.challenge(gameId, challenge, stamps[period]));
     }
   }
 

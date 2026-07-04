@@ -390,7 +390,7 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
       .filter(r => r.score > 0 && humanNames.has(r.playerId))
       .map(r => ({ name: humanNames.get(r.playerId)!, score: r.score }));
     if (scores.length > 0) {
-      this.store.recordResults(this.config.gameId, scores, new Date(this.opts.now()))
+      this.store.recordResults(this.config.gameId, scores, new Date(this.opts.now()), this.config.gameOptions?.challenge)
         .catch(e => this.log.error("store recordResults failed", { roomId: this.roomId, error: String(e) }));
     }
     for (const r of results) {

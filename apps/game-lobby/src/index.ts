@@ -7,7 +7,7 @@ import type {
 import { StatsKeys, normalizeStatsName, periodStamps } from "@ascii-game/shared-types";
 import { ManifestRegistry, Topology, workerWsUrl } from "@ascii-game/game-configs";
 import { createLogger, issueGuestToken } from "@ascii-game/server-runtime";
-import { validateDifficulty, validateStartLevel } from "./validation";
+import { deriveChallengeSeed, validateChallenge, validateDifficulty, validateStartLevel } from "./validation";
 
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 const PORT = parseInt(process.env.PORT || String(Topology.lobby.port), 10);
@@ -152,11 +152,26 @@ serve<{ gameId: string | null }>({
     if (url.pathname === "/api/leaderboard" && req.method === "GET") {
       const gameId = url.searchParams.get("gameId") || "";
       if (!ManifestRegistry[gameId]) return json({ error: "Invalid gameId" }, req, 400);
+      const stamps = periodStamps(new Date());
+      // Challenge board (4B++): the shared-seed field for today's day / this week.
+      const challenge = url.searchParams.get("challenge");
+      if (challenge) {
+        if (challenge !== "DAILY" && challenge !== "WEEKLY") {
+          return json({ error: "Invalid challenge" }, req, 400);
+        }
+        const stamp = challenge === "DAILY" ? stamps.day : stamps.week;
+        const flat = await redis.zrevrange(StatsKeys.challenge(gameId, challenge, stamp), 0, 9, "WITHSCORES");
+        const entries = [];
+        for (let i = 0; i + 1 < flat.length; i += 2) {
+          entries.push({ name: flat[i], score: parseInt(flat[i + 1], 10) });
+        }
+        return json({ gameId, challenge, stamp, entries }, req);
+      }
       const period = (url.searchParams.get("period") || "day") as LeaderboardPeriod;
       if (period !== "day" && period !== "week" && period !== "month") {
         return json({ error: "Invalid period" }, req, 400);
       }
-      const stamp = periodStamps(new Date())[period];
+      const stamp = stamps[period];
       const flat = await redis.zrevrange(StatsKeys.leaderboard(gameId, period, stamp), 0, 9, "WITHSCORES");
       const entries = [];
       for (let i = 0; i + 1 < flat.length; i += 2) {
@@ -210,23 +225,35 @@ serve<{ gameId: string | null }>({
           if ((payload.bots?.length ?? 0) > 0 && bots.length !== payload.bots!.length) {
             return json({ error: "Unsupported bot configuration" }, req, 400);
           }
-          const unlocked = payload.options?.startLevel !== undefined
-            ? await getUnlockedLevel(payload.gameId, payload.hostName.trim())
-            : 1;
-          const startLevel = validateStartLevel(
-            payload.options, manifest.config.checkpoint?.maxStartLevel, unlocked,
-          );
-          if (!startLevel.ok) return json({ error: startLevel.error }, req, 400);
-          const difficulty = validateDifficulty(
-            payload.options, manifest.config.supportsDifficulty,
-          );
-          if (!difficulty.ok) return json({ error: difficulty.error }, req, 400);
-          // Merge the accepted options into one JSON field (absent when all default).
-          const gameOptions: GameRoomOptions = {
-            ...(startLevel.startLevel !== null ? { startLevel: startLevel.startLevel } : {}),
-            ...(difficulty.difficulty !== null ? { difficulty: difficulty.difficulty } : {}),
-          };
-          const seed = randomInt(1, 2147483646);
+          const challenge = validateChallenge(payload.options, manifest.config.supportsChallenge);
+          if (!challenge.ok) return json({ error: challenge.error }, req, 400);
+          let seed: number;
+          let gameOptions: GameRoomOptions;
+          if (challenge.challenge !== null) {
+            // Challenge rooms: one seed shared by everyone playing today's/this week's
+            // challenge, plus comparable-run defaults (level 1, NORMAL). Any startLevel/
+            // difficulty in the payload is intentionally ignored so the field is even.
+            seed = deriveChallengeSeed(challenge.challenge, new Date());
+            gameOptions = { challenge: challenge.challenge };
+          } else {
+            const unlocked = payload.options?.startLevel !== undefined
+              ? await getUnlockedLevel(payload.gameId, payload.hostName.trim())
+              : 1;
+            const startLevel = validateStartLevel(
+              payload.options, manifest.config.checkpoint?.maxStartLevel, unlocked,
+            );
+            if (!startLevel.ok) return json({ error: startLevel.error }, req, 400);
+            const difficulty = validateDifficulty(
+              payload.options, manifest.config.supportsDifficulty,
+            );
+            if (!difficulty.ok) return json({ error: difficulty.error }, req, 400);
+            // Merge the accepted options into one JSON field (absent when all default).
+            gameOptions = {
+              ...(startLevel.startLevel !== null ? { startLevel: startLevel.startLevel } : {}),
+              ...(difficulty.difficulty !== null ? { difficulty: difficulty.difficulty } : {}),
+            };
+            seed = randomInt(1, 2147483646);
+          }
           await redis.hset(`room:${roomCode}:metadata`, {
             id: roomCode,
             gameId: payload.gameId,

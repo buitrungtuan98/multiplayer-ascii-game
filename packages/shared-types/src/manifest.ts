@@ -13,6 +13,11 @@ export type BotDifficulty = 'EASY' | 'MEDIUM' | 'HARD' | 'INSANE';
  *  NORMAL is the identity path, so the golden master is unaffected. */
 export type GameDifficulty = 'EASY' | 'NORMAL' | 'HARD';
 
+/** Seed-challenge window (ROADMAP 4B++). Everyone who plays the same day's/week's
+ *  challenge gets one server-derived seed → the same enemy/drop sequence, so scores
+ *  are directly comparable. Engine unchanged (seed is already an input). */
+export type ChallengePeriod = 'DAILY' | 'WEEKLY';
+
 /** Difficulty = data (docs/BOTS.md §1.3). All values integer / fixed-point (×1000). */
 export interface BotDifficultyProfile {
   reactionDelayTicks: number;      // bot re-plans every N ticks
@@ -49,6 +54,9 @@ export interface GameConfig<TBalance = Record<string, number>> {
    *  Dễ/Thường/Khó and validate CreateRoomPayload.options.difficulty. The engine
    *  reads gameOptions.difficulty; NORMAL is the reference (identity) path. */
   supportsDifficulty?: boolean;
+  /** Seed-challenge capability (ROADMAP 4B++): declaring it lets the lobby offer
+   *  daily/weekly challenges (shared server-derived seed) and a challenge board. */
+  supportsChallenge?: boolean;
   /** Per-connection input budget; the worker maps it onto the runtime token bucket.
    *  Omitted ⇒ the runtime default ({ burst: 10, ratePerSecond: 5 }). */
   inputPolicy?: { ratePerSecond: number; burst: number };
@@ -87,6 +95,10 @@ export interface GameRoomOptions {
   /** Difficulty preset; only accepted when config.supportsDifficulty is declared.
    *  Omitted / NORMAL ⇒ the reference tuning (engine identity path). */
   difficulty?: GameDifficulty;
+  /** Seed challenge; only accepted when config.supportsChallenge is declared. When
+   *  set, the lobby derives a shared seed from the day/week and forces the
+   *  comparable-run defaults (level 1, NORMAL) — startLevel/difficulty are ignored. */
+  challenge?: ChallengePeriod;
 }
 
 /** GameRoomConfig v2 — everything an engine needs to build a room deterministically. */

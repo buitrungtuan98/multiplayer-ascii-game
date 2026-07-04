@@ -174,6 +174,9 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
     // Difficulty-preset capability (4B+): the lobby offers Dễ/Thường/Khó; the
     // engine reads gameOptions.difficulty (NORMAL = the reference tuning).
     supportsDifficulty: true,
+    // Seed-challenge capability (4B++): the lobby offers daily/weekly challenges
+    // (shared server-derived seed) and a dedicated challenge leaderboard.
+    supportsChallenge: true,
   },
   docs: {
     description:

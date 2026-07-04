@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Terminal, Globe, Server, Lock, Bot, Trophy, Flag } from 'lucide-react';
 import { AsciiBox, AsciiButton } from '@ascii-game/ui-ascii';
-import { BotDifficulty, type GameDifficulty, RoomMetadata, type LeaderboardPeriod, type LeaderboardRow } from '@ascii-game/shared-types';
+import { BotDifficulty, type ChallengePeriod, type GameDifficulty, RoomMetadata, type LeaderboardPeriod, type LeaderboardRow } from '@ascii-game/shared-types';
 import { ManifestRegistry } from '@ascii-game/game-configs';
 
 const BOT_DIFFICULTIES: BotDifficulty[] = ['EASY', 'MEDIUM', 'HARD', 'INSANE'];
@@ -57,6 +57,7 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
   const gameTitle = manifest?.config.gameTitle ?? params.gameId;
   const checkpoint = manifest?.config.checkpoint;
   const supportsDifficulty = manifest?.config.supportsDifficulty ?? false;
+  const supportsChallenge = manifest?.config.supportsChallenge ?? false;
 
   // Local leaderboard (RAM, server-side) with day/week/month tabs.
   const [period, setPeriod] = useState<LeaderboardPeriod>('day');
@@ -65,6 +66,9 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
   const [unlockedLevel, setUnlockedLevel] = useState(1);
   const [startLevel, setStartLevel] = useState(1);
   const [difficulty, setDifficulty] = useState<GameDifficulty>('NORMAL');
+  const [challenge, setChallenge] = useState<'OFF' | ChallengePeriod>('OFF');
+  // Leaderboard view: normal period board vs. the shared-seed challenge board.
+  const [challengeBoard, setChallengeBoard] = useState(false);
   const [roomType, setRoomType] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC');
   // Bot seats (docs/BOTS.md §1.5): single-player = 1 human + bots in an ordinary room.
   const botSupport = ManifestRegistry[params.gameId]?.config.botSupport;
@@ -82,19 +86,23 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
     return () => clearInterval(interval);
   }, []);
 
-  // Load the leaderboard for the active period (and refresh when the tab changes).
+  // Load the leaderboard for the active view (period board, or the shared-seed
+  // challenge board for the matching day/week). Refreshes when the view changes.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`${getLobbyApiUrl()}/api/leaderboard?gameId=${params.gameId}&period=${period}`);
+        const query = challengeBoard && period !== 'month'
+          ? `challenge=${period === 'day' ? 'DAILY' : 'WEEKLY'}`
+          : `period=${period}`;
+        const res = await fetch(`${getLobbyApiUrl()}/api/leaderboard?gameId=${params.gameId}&${query}`);
         if (!res.ok || cancelled) return;
         const data = await res.json();
         setBoard(data.entries ?? []);
       } catch { /* leaderboard is best-effort */ }
     })();
     return () => { cancelled = true; };
-  }, [params.gameId, period]);
+  }, [params.gameId, period, challengeBoard]);
 
   // Look up how far this player NAME has unlocked (debounced on name edits).
   useEffect(() => {
@@ -165,6 +173,8 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
           visibility: roomType,
           bots: Array.from({ length: botCount }, () => ({ difficulty: botDifficulty })),
           ...(() => {
+            // A challenge room overrides start-level/difficulty (shared seed, level 1, NORMAL).
+            if (supportsChallenge && challenge !== 'OFF') return { options: { challenge } };
             const options = {
               ...(checkpoint && startLevel > 1 ? { startLevel } : {}),
               ...(supportsDifficulty && difficulty !== 'NORMAL' ? { difficulty } : {}),
@@ -270,26 +280,41 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
                 </div>
               )}
 
-              {/* Local leaderboard (RAM, this server): day/week/month (ROADMAP 4B-2). */}
+              {/* Local leaderboard (RAM, this server): day/week/month (ROADMAP 4B-2),
+                  plus the shared-seed challenge board toggle (ROADMAP 4B++). */}
               <div className="mt-6 pt-4 border-t border-[#005500]" data-testid="leaderboard-panel">
                 <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
                   <h3 className="text-[#C0FFC0] font-bold flex items-center glow-text-light">
-                    <Trophy size={18} className="mr-2" /> BẢNG XẾP HẠNG
+                    <Trophy size={18} className="mr-2" /> BẢNG XẾP HẠNG{challengeBoard ? ' — THỬ THÁCH' : ''}
                   </h3>
                   <div className="flex gap-1">
-                    {(['day', 'week', 'month'] as LeaderboardPeriod[]).map(p => (
-                      <button
-                        key={p}
-                        type="button"
-                        data-testid={`lb-tab-${p}`}
-                        onClick={() => setPeriod(p)}
-                        className={`px-3 py-1 border text-xs cursor-pointer transition-all ${period === p ? 'border-[#33FF33] bg-[#002200] text-[#33FF33]' : 'border-[#005500] text-[#00AA00] hover:border-[#00AA00]'}`}
-                      >
-                        {PERIOD_LABELS[p]}
-                      </button>
-                    ))}
+                    {(['day', 'week', 'month'] as LeaderboardPeriod[]).map(p => {
+                      const disabled = challengeBoard && p === 'month'; // challenge board has no monthly window
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          data-testid={`lb-tab-${p}`}
+                          disabled={disabled}
+                          onClick={() => setPeriod(p)}
+                          className={`px-3 py-1 border text-xs transition-all ${disabled ? 'border-[#003300] text-[#004400] cursor-not-allowed' : 'cursor-pointer'} ${period === p && !disabled ? 'border-[#33FF33] bg-[#002200] text-[#33FF33]' : 'border-[#005500] text-[#00AA00] hover:border-[#00AA00]'}`}
+                        >
+                          {PERIOD_LABELS[p]}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
+                {supportsChallenge && (
+                  <button
+                    type="button"
+                    data-testid="lb-challenge-toggle"
+                    onClick={() => { setChallengeBoard(v => !v); if (period === 'month') setPeriod('day'); }}
+                    className={`w-full mb-3 px-3 py-1 border text-xs cursor-pointer transition-all ${challengeBoard ? 'border-[#33FF33] bg-[#002200] text-[#33FF33]' : 'border-[#005500] text-[#00AA00] hover:border-[#00AA00]'}`}
+                  >
+                    🎯 {challengeBoard ? 'ĐANG XEM BẢNG THỬ THÁCH (seed chung)' : 'XEM BẢNG THỬ THÁCH'}
+                  </button>
+                )}
                 {board.length > 0 ? (
                   <div className="space-y-1 font-mono text-sm">
                     {board.map((row, i) => (
@@ -372,9 +397,36 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
                   </div>
                 )}
 
+                {/* Seed challenge (ROADMAP 4B++): everyone playing today's/this week's
+                    challenge shares one seed. Overrides level/difficulty (forced to
+                    Màn 1 / Thường) so runs are directly comparable. */}
+                {supportsChallenge && (
+                  <div data-testid="challenge-config">
+                    <label className="block text-[#C0FFC0] text-sm mb-2 flex items-center">
+                      <Trophy size={16} className="mr-2" /> &gt; THỬ THÁCH (seed chung):
+                    </label>
+                    <div className="flex gap-2">
+                      {([['OFF', 'TẮT'], ['DAILY', 'HẰNG NGÀY'], ['WEEKLY', 'HẰNG TUẦN']] as const).map(([value, label]) => (
+                        <div
+                          key={value}
+                          data-testid={`challenge-${value}`}
+                          onClick={() => setChallenge(value)}
+                          className={`flex-1 text-center px-3 py-2 border cursor-pointer transition-all text-sm ${challenge === value ? 'border-[#33FF33] bg-[#002200] text-[#33FF33]' : 'border-[#005500] text-[#00AA00] hover:border-[#00AA00]'}`}
+                        >
+                          {label}
+                        </div>
+                      ))}
+                    </div>
+                    {challenge !== 'OFF' && (
+                      <p className="text-[#00AA00] text-[11px] mt-2">Cùng seed cho mọi người — đua công bằng (bắt đầu Màn 1, độ khó Thường).</p>
+                    )}
+                  </div>
+                )}
+
                 {/* Difficulty preset (ROADMAP 4B+): Dễ/Thường/Khó. Shown only for
-                    games that declare the capability; default THƯỜNG (NORMAL). */}
-                {supportsDifficulty && (
+                    games that declare the capability; default THƯỜNG (NORMAL).
+                    Hidden while a challenge is active (difficulty is forced). */}
+                {supportsDifficulty && challenge === 'OFF' && (
                   <div data-testid="difficulty-config">
                     <label className="block text-[#C0FFC0] text-sm mb-2 flex items-center">
                       <Flag size={16} className="mr-2" /> &gt; ĐỘ KHÓ:
@@ -396,8 +448,8 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
 
                 {/* Checkpoint resume: pick a starting level up to what this name
                     has unlocked. Hidden entirely for fresh players / games without
-                    the capability (ROADMAP 4B-4). */}
-                {checkpoint && unlockedLevel > 1 && (
+                    the capability (ROADMAP 4B-4), or while a challenge forces level 1. */}
+                {checkpoint && unlockedLevel > 1 && challenge === 'OFF' && (
                   <div data-testid="start-level-config">
                     <label className="block text-[#C0FFC0] text-sm mb-2 flex items-center">
                       <Flag size={16} className="mr-2" /> &gt; BẮT ĐẦU TỪ MÀN (đã mở khoá tới {unlockedLevel}):

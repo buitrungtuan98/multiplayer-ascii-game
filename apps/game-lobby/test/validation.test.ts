@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { validateDifficulty, validateStartLevel } from "../src/validation";
+import { deriveChallengeSeed, validateChallenge, validateDifficulty, validateStartLevel } from "../src/validation";
 
 describe("validateStartLevel (ROADMAP 4B-1)", () => {
   test("absent options are valid and store nothing", () => {
@@ -53,5 +53,39 @@ describe("validateDifficulty (ROADMAP 4B+)", () => {
   test("unknown values survive `as` casts on the wire and are rejected", () => {
     expect(validateDifficulty({ difficulty: "INSANE" as never }, true).ok).toBe(false);
     expect(validateDifficulty({ difficulty: "" as never }, true).ok).toBe(false);
+  });
+});
+
+describe("validateChallenge (ROADMAP 4B++)", () => {
+  test("absent is a normal room; DAILY/WEEKLY accepted when supported", () => {
+    expect(validateChallenge(undefined, true)).toEqual({ ok: true, challenge: null });
+    expect(validateChallenge({ challenge: "DAILY" }, true)).toEqual({ ok: true, challenge: "DAILY" });
+    expect(validateChallenge({ challenge: "WEEKLY" }, true)).toEqual({ ok: true, challenge: "WEEKLY" });
+  });
+
+  test("unknown values and unsupported games are rejected", () => {
+    expect(validateChallenge({ challenge: "MONTHLY" as never }, true).ok).toBe(false);
+    expect(validateChallenge({ challenge: "DAILY" }, false).ok).toBe(false);
+    expect(validateChallenge({ challenge: "DAILY" }, undefined).ok).toBe(false);
+  });
+});
+
+describe("deriveChallengeSeed (ROADMAP 4B++)", () => {
+  test("daily seed is shared across a VN day and changes the next day", () => {
+    const morning = new Date("2026-07-04T02:00:00Z"); // VN 09:00 Jul 4
+    const evening = new Date("2026-07-04T15:00:00Z"); // VN 22:00 Jul 4 (same VN day)
+    const nextDay = new Date("2026-07-05T02:00:00Z"); // VN 09:00 Jul 5
+    expect(deriveChallengeSeed("DAILY", morning)).toBe(deriveChallengeSeed("DAILY", evening));
+    expect(deriveChallengeSeed("DAILY", morning)).not.toBe(deriveChallengeSeed("DAILY", nextDay));
+  });
+
+  test("weekly seed is shared across an ISO week; daily ≠ weekly; in range", () => {
+    const wed = new Date("2026-07-01T05:00:00Z"); // VN Jul 1 (mid ISO week)
+    const thu = new Date("2026-07-02T05:00:00Z"); // VN Jul 2 (same ISO week)
+    expect(deriveChallengeSeed("WEEKLY", wed)).toBe(deriveChallengeSeed("WEEKLY", thu));
+    const daily = deriveChallengeSeed("DAILY", wed);
+    expect(deriveChallengeSeed("WEEKLY", wed)).not.toBe(daily);
+    expect(daily).toBeGreaterThanOrEqual(1);
+    expect(daily).toBeLessThanOrEqual(2147483646);
   });
 });
