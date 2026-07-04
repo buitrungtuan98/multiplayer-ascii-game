@@ -3,6 +3,7 @@ import type { AsciiRenderer } from "@ascii-game/ascii-renderer";
 import type { GameManifest } from "@ascii-game/shared-types";
 import type { Camera } from "./camera";
 import type { MusicTrack, SoundChannel } from "./audio/sound-manager";
+import type { ClientPrefs } from "./prefs/client-prefs";
 
 /** Sound handle the shell injects into RenderContext (ROADMAP 4B-8). Games trigger
  *  SFX by comparing prev/target in renderFrame; the shell owns the SoundManager,
@@ -31,6 +32,9 @@ export interface RenderContext<TState> {
   sound?: SoundHandle;
   /** Register a looping background track (call once). Absent on older shells. */
   music?: (track: MusicTrack) => void;
+  /** Client render/gameplay prefs (prediction now; reduce-motion/colorblind/
+   *  show-hitbox later). Absent on older shells — read with `?.` and default. */
+  clientPrefs?: ClientPrefs;
 }
 
 /** Quantized joystick sample delivered to ClientGameModule.mapJoystick. x/y are

@@ -9,6 +9,7 @@ import type {
 import { chickenPos } from "./engine";
 import { bossSegments } from "./campaign";
 import { manifest } from "./manifest";
+import { advancePredicted } from "./predict";
 
 type Input = ChickenInvadersClientInput;
 
@@ -106,12 +107,78 @@ function chordDir(): -1 | 0 | 1 {
   return ((held.right ? 1 : 0) - (held.left ? 1 : 0)) as -1 | 0 | 1;
 }
 
-/** Emit MOVE_DIR only when the resolved direction actually changes. */
+// --- Client-side prediction (ROADMAP 4B+) ---------------------------------------
+// The local ship is advanced against the wall clock from the player's own intent so
+// input feels 0-latency, then reconciled toward the authoritative x on each server
+// STATE. CLIENT-ONLY; the engine is untouched. `intent` mirrors the SAME edges we
+// already send (below), so prediction integrates the exact intent the engine will.
+const TICK_MS = 1000 / manifest.config.tickRateHz;
+const CORRECT_PMILLE = 400;  // fold 40% of residual error toward the server each STATE
+const DEADBAND_FIXED = 1500; // < 1.5 cells of lead tolerated (no idle jitter/creep)
+const SNAP_FIXED = 8000;     // >= 8 cells divergence => hard snap (respawn/teleport/desync)
+const STALE_MS = 200;        // a frame gap past this (tab hidden) => snap on next STATE
+
+const intent = { heldDir: 0 as -1 | 0 | 1, moveTargetX: -1 };
+const pred = {
+  id: "", x: 0, initialized: false, active: false,
+  lastFrameMs: 0, lastTargetRef: null as ChickenInvadersStateV3 | null, stale: false,
+};
+
+/** Emit MOVE_DIR only when the resolved direction actually changes; always keep the
+ *  local intent mirror current (keyboard overrides any pointer target, like the engine). */
 function dirInputOnChange(): Input | null {
   const dir = chordDir();
+  intent.heldDir = dir;
+  intent.moveTargetX = -1;
   if (dir === lastDir) return null;
   lastDir = dir;
   return { type: "MOVE_DIR", playerId: "", dir };
+}
+
+/** Per-frame: advance the local ship's predicted x and reconcile it toward the newest
+ *  authoritative x. Reads out at the ship-render loop for the local player only. */
+function updateLocalPrediction(rc: RenderContext<ChickenInvadersStateV3>): void {
+  const on = rc.clientPrefs?.predict ?? true;
+  const me = rc.target.players.find(p => p.playerId === rc.localPlayerId);
+
+  // Reset on identity change (new room / rematch) — mirrors the sound-memory guard.
+  if (pred.id !== rc.localPlayerId) {
+    pred.id = rc.localPlayerId;
+    pred.initialized = false; pred.active = false; pred.stale = false;
+    pred.lastTargetRef = null; pred.lastFrameMs = rc.timeMs;
+    intent.heldDir = 0; intent.moveTargetX = -1;
+    return;
+  }
+  // Disabled / dead / spectating => don't predict (render falls back to interpolation).
+  if (!on || !me || me.lives <= 0) {
+    pred.active = false; pred.initialized = false;
+    pred.lastFrameMs = rc.timeMs; pred.lastTargetRef = rc.target;
+    return;
+  }
+
+  const dtMs = rc.timeMs - pred.lastFrameMs;
+  pred.lastFrameMs = rc.timeMs;
+  if (dtMs > STALE_MS) pred.stale = true; // rAF paused (tab hidden) — resync on next STATE
+  const dtTicks = Math.max(0, Math.min(dtMs, STALE_MS)) / TICK_MS;
+
+  // A fresh STATE is a new object reference (InterpolationBuffer.push assigns it).
+  if (rc.target !== pred.lastTargetRef) {
+    pred.lastTargetRef = rc.target;
+    const serverX = me.x; // newest authoritative truth (not the interpolated read)
+    const respawning = me.respawnUntil > rc.target.tick;
+    const err = serverX - pred.x;
+    if (!pred.initialized || pred.stale || respawning || Math.abs(err) >= SNAP_FIXED) {
+      pred.x = serverX; // hard snap
+      pred.initialized = true;
+      pred.stale = false;
+    } else if (Math.abs(err) > DEADBAND_FIXED) {
+      pred.x = LerpMath.lerpFixed(pred.x, serverX, CORRECT_PMILLE); // smooth correction
+    }
+    // else: inside the deadband — leave pred.x (no creep, no jitter)
+  }
+
+  pred.x = advancePredicted(pred.x, intent.heldDir, intent.moveTargetX, dtTicks, BAL.shipSpeedFixed, MAP.x);
+  pred.active = true;
 }
 
 /** True while the local player is alive and able to act (spectators send nothing). */
@@ -167,6 +234,7 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
     // Register the background-music loop once, then emit SFX for state changes.
     if (!snd.musicSet && rc.music) { rc.music(MUSIC); snd.musicSet = true; }
     playSounds(rc);
+    updateLocalPrediction(rc);
     // On-screen text keeps a constant CSS size across DPR: bufferPx = cssPx / cssScale
     // (cssScale = CSS px per buffer px = 1/dpr on the responsive canvas).
     const hud = (css: number) => Math.max(1, Math.round(css / (rc.cssScale ?? 1)));
@@ -251,7 +319,12 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
     for (const p of target.players) {
       if (p.lives <= 0) continue;
       const prevP = rc.prev.players.find(q => q.playerId === p.playerId);
-      const shipX = prevP ? LerpMath.lerpFixed(prevP.x, p.x, rc.tLerp) : p.x;
+      // Local ship uses the predicted x (0-latency, reconciled); remote ships keep
+      // the standard interpolation between snapshots.
+      const local = p.playerId === localPlayerId && pred.active && pred.initialized;
+      const shipX = local
+        ? pred.x
+        : prevP ? LerpMath.lerpFixed(prevP.x, p.x, rc.tLerp) : p.x;
       camera.toScreen(shipX, BAL.shipYFixed, tmp);
       const respawning = p.respawnUntil > target.tick && Math.floor(timeMs / 150) % 2 === 0;
       renderer.drawSprite(respawning ? "SHIP_RESPAWN" : "SHIP", tmp.x - 15 * P, tmp.y);
@@ -367,6 +440,7 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
     const cell = Math.round(x / 1000);
     if (cell === lastMoveToCell) return null;
     lastMoveToCell = cell;
+    intent.moveTargetX = cell * 1000; // mirror MOVE_TO for prediction (heldDir still wins)
     return { type: "MOVE_TO", playerId: "", x: cell * 1000 };
   },
 
@@ -375,8 +449,13 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
   mapJoystick(ev: JoystickEvent, rc: RenderContext<ChickenInvadersStateV3>): Input | Input[] | null {
     if (!localAlive(rc)) return null;
     const dir = (ev.x > 0 ? 1 : ev.x < 0 ? -1 : 0) as -1 | 0 | 1;
+    intent.moveTargetX = -1; // joystick is held-dir movement (mirror engine intake)
+    if (ev.phase === "end") {
+      intent.heldDir = 0;
+      return [{ type: "MOVE_DIR", playerId: "", dir: 0 }, { type: "SET_AUTOFIRE", playerId: "", on: false }];
+    }
+    intent.heldDir = dir;
     if (ev.phase === "start") return [{ type: "MOVE_DIR", playerId: "", dir }, { type: "SET_AUTOFIRE", playerId: "", on: true }];
-    if (ev.phase === "end") return [{ type: "MOVE_DIR", playerId: "", dir: 0 }, { type: "SET_AUTOFIRE", playerId: "", on: false }];
     return { type: "MOVE_DIR", playerId: "", dir };
   },
 };

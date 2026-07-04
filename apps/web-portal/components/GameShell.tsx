@@ -11,9 +11,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AsciiRenderer } from '@ascii-game/ascii-renderer';
 import {
-  Camera, GameSocket, InterpolationBuffer, loadSprites, SoundManager,
-  SOUND_CHANNELS, type ClientGameModule, type JoystickEvent, type RenderContext,
-  type SoundChannel, type SoundPrefs,
+  Camera, ClientPrefsStore, GameSocket, InterpolationBuffer, loadSprites, SoundManager,
+  SOUND_CHANNELS, type ClientGameModule, type ClientPrefs, type JoystickEvent,
+  type RenderContext, type SoundChannel, type SoundPrefs,
 } from '@ascii-game/game-client-sdk';
 import type { BotDifficulty, GamePhase, Seat } from '@ascii-game/shared-types';
 import { ClientRegistry } from '../games/registry.client';
@@ -94,6 +94,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   // debounce timer for re-pre-rendering sprites at the new camera scale.
   const sizeBoxRef = useRef<HTMLDivElement>(null);
   const spriteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clientPrefsRef = useRef<ClientPrefsStore | null>(null);
 
   const [phase, setPhase] = useState<GamePhase | 'CONNECTING' | 'ERROR'>('CONNECTING');
   const [roster, setRoster] = useState<Seat[]>([]);
@@ -105,6 +106,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   const [copied, setCopied] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [soundPrefs, setSoundPrefs] = useState<SoundPrefs | null>(null);
+  const [clientPrefs, setClientPrefs] = useState<ClientPrefs | null>(null);
   // Touch UI shows on coarse-pointer devices (phones/tablets — not touch laptops,
   // which would get a dead joystick) plus a first-touch escalation. Never
   // auto-downgrades mid-game.
@@ -123,6 +125,13 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     return () => { detach(); mgr.dispose(); };
   }, []);
 
+  // Client render/gameplay prefs (prediction toggle; extensible) — one store per shell.
+  useEffect(() => {
+    const store = new ClientPrefsStore();
+    clientPrefsRef.current = store;
+    setClientPrefs(store.getPrefs());
+  }, []);
+
   const toggleMaster = () => {
     const mgr = soundRef.current; if (!mgr) return;
     mgr.setMaster(!mgr.getPrefs().master);
@@ -132,6 +141,11 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     const mgr = soundRef.current; if (!mgr) return;
     mgr.setChannel(ch, !mgr.getPrefs().channels[ch]);
     setSoundPrefs(mgr.getPrefs());
+  };
+  const togglePredict = () => {
+    const s = clientPrefsRef.current; if (!s) return;
+    s.setPredict(!s.getPrefs().predict);
+    setClientPrefs(s.getPrefs());
   };
 
   useEffect(() => {
@@ -235,6 +249,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         cssScale: cssScaleRef.current,
         sound: soundHandleRef.current ?? undefined,
         music: (track) => soundRef.current?.setMusic(track),
+        clientPrefs: clientPrefsRef.current?.getPrefs(),
       });
     };
     raf = requestAnimationFrame(loop);
@@ -351,6 +366,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     cssScale: cssScaleRef.current,
     sound: soundHandleRef.current ?? undefined,
     music: (track) => soundRef.current?.setMusic(track),
+    clientPrefs: clientPrefsRef.current?.getPrefs(),
   }), []);
 
   const sendKey = useCallback((key: string, repeat = false) => {
@@ -581,6 +597,22 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
               </label>
             );
           })}
+          {clientPrefs && (
+            <>
+              <div className="border-t border-[#005500] my-1" />
+              <div className="text-[#C0FFC0] font-bold mb-1">ĐIỀU KHIỂN</div>
+              <label className="flex items-center justify-between py-1 cursor-pointer">
+                <span>DỰ ĐOÁN CHUYỂN ĐỘNG (0ms)</span>
+                <input
+                  type="checkbox"
+                  data-testid="pref-predict"
+                  checked={clientPrefs.predict}
+                  onChange={togglePredict}
+                  className="accent-[#33FF33]"
+                />
+              </label>
+            </>
+          )}
         </div>
       )}
 
