@@ -19,6 +19,7 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "@ascii-game/game-client-sdk": "workspace:*",
+    "@ascii-game/game-engine-sdk": "workspace:*",
     "@ascii-game/game-zombie-invasion": "workspace:*",
     "@ascii-game/game-uno": "workspace:*",
     "@ascii-game/game-aoe-1": "workspace:*",

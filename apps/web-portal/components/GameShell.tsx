@@ -114,6 +114,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   // Set on module load: opt into the responsive/DPR canvas (chicken) vs the legacy
   // fixed 800×600 buffer (the other four games render byte-identically).
   const [responsive, setResponsive] = useState(false);
+  const [replaySupported, setReplaySupported] = useState(false);
 
   // Sound: one manager per shell, unlocked on the first gesture (autoplay policy).
   useEffect(() => {
@@ -176,6 +177,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         playerIdRef.current = creds.playerId;
         setGameId(creds.gameId);
         setResponsive(!!gameModule.responsiveCanvas);
+        setReplaySupported(!!gameModule.manifest.config.supportsReplay);
 
         const canvas = canvasRef.current!;
         const renderer = new AsciiRenderer(canvas);
@@ -701,6 +703,15 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
           >
             VỀ SẢNH
           </button>
+          {replaySupported && (
+            <a
+              data-testid="watch-replay"
+              href={`/replay/${roomCode}?gameId=${gameId}`}
+              className="border border-[#33FF33] text-[#33FF33] px-4 py-2 cursor-pointer hover:bg-[#002200]"
+            >
+              ▶ XEM LẠI TRẬN
+            </a>
+          )}
           {error && <span className="text-red-500 text-sm">! {error}</span>}
         </div>
       )}
