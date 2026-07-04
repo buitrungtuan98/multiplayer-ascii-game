@@ -136,6 +136,16 @@ Goal: each title becomes a *complete* game on the foundation. Universal acceptan
 | 4B+-3 | **Juice / game-feel** | Screen shake, ASCII explosion particles, floating score, combo meter, hit/boss flash, muzzle flash — immediate-mode from the prev/target diff, using a client PRNG + unit-vector table (no banned `Math.sin/random`). |
 | 4B+-4 | **Accessibility + haptics** | `clientPrefs` seam (sessionStorage): prediction / reduce-motion (OS-seeded, gates juice) / show-hitbox toggles; mobile `navigator.vibrate` haptics on hits. |
 
+### 4B++ — ASCII Shooter engine/server features (difficulty, daily seed, ghost/replay)
+
+> Deterministic-engine / server features layered on 4B, each isolated and reversible. Unlike 4B+ these touch the engine or server — but by design the reference path is unchanged: the golden hash (`1919520767`) and 10k-tick simulator stay valid without a re-pin. See [designs/chicken-invaders.md §13](./designs/chicken-invaders.md).
+
+| # | Item | Status | What landed |
+|---|---|---|---|
+| 4B++-1 | **Difficulty presets Dễ/Thường/Khó** | Implemented (2026-07-04) | `GameConfig.supportsDifficulty` + `GameRoomOptions.difficulty` (lobby-validated, config-resident like `startLevel`). The engine reads `gameOptions.difficulty ?? 'NORMAL'`; **NORMAL is the identity path** (every multiplier is ×1000‰ / lives Δ0 ⇒ byte-identical serialization ⇒ no golden re-pin). EASY/HARD scale enemy durability (folded into `wave.hpScalePermille`), formation egg rate, boss reload, and starting lives (clamped). Locked by EASY/HARD golden variants + unit tests; verified live (HUD shows 4 vs 2 lives, HARD lays visibly more eggs). |
+| 4B++-2 | **Daily / weekly seed challenge** | Planned | Same-seed fair race: lobby `challenge` option → server derives the seed from the VN-local day / ISO week (reusing `periodStamps()`); engine untouched. |
+| 4B++-3 | **Ghost / replay** | Planned | Record `(seed, config, ordered inputs)` server-side; replay by re-simulating through the reducer (determinism F-32). |
+
 ### 4C — proposed, not committed
 
 Accounts & durable persistence (cross-restart leaderboards), PWA/offline shell — gated on real players and the 2g/2f measurement triggers above.
@@ -182,4 +192,5 @@ Accounts & durable persistence (cross-restart leaderboards), PWA/offline shell �
 | 2026-07-04 | **Audio = vendored ZzFX/ZzFXM** (procedural chiptune, MIT, ~3 KB, zero asset files, zero CDN — CSP/offline-safe). Howler.js deferred until real recorded music is wanted. | 4B-8. |
 | 2026-07-04 | **4B+ client polish is CLIENT-ONLY:** responsive/DPR canvas (per-game opt-in via `ClientGameModule`), client-side prediction (toggle), juice, and accessibility toggles all live in the shell/client. The engine, golden hash, and 10k-tick simulator are untouched, and the other four games render byte-identically (a `display:contents` wrapper keeps the shared `<canvas>` stable so its 2D context never detaches). | ROADMAP 4B+; [designs/chicken-invaders.md §12](./designs/chicken-invaders.md). |
 | 2026-07-04 | **Prediction reconciles by error-smoothing, not input replay:** inputs carry no sequence/ack, so the client dead-reckons the local ship from its own intent and blends toward the authoritative x each STATE (hard-snap on respawn/teleport/large divergence). Verified 0-latency under injected RTT. | 4B+-2; prediction design pass. |
+| 2026-07-04 | **Difficulty is config-resident with a NORMAL identity path:** the preset threads via `gameOptions` (like `startLevel`) and the engine applies `mulPermille`/lives multipliers that are exact no-ops at NORMAL (×1000‰, Δ0). So the reference run serializes byte-for-byte — the golden hash and simulator hold with **no re-pin** — while EASY/HARD get their own pinned golden variants. Preferred over a stored `difficultyPermille` state field (no new serialized field at all). | 4B++-1; difficulty design pass. |
 | *open* | 2h: lockstep vs server-authoritative. | Recommendation: Option A for RTS, server-authoritative for the rest — only with an owner and after Phase-1 telemetry. |

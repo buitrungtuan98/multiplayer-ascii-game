@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | **Implemented** (ROADMAP 4B) + **client polish 4B+** (§12: responsive/DPR canvas, client-side prediction, juice layer, accessibility toggles). Display-only rename of the former "Chicken Invaders" title — the `gameId`, package, routing, topology, and Redis keys stay `chicken-invaders` (rename blast-radius vs value; see ROADMAP decision log 2026-07-04). |
+| **Status** | **Implemented** (ROADMAP 4B) + **client polish 4B+** (§12: responsive/DPR canvas, client-side prediction, juice layer, accessibility toggles) + **difficulty presets 4B++** (§13). Display-only rename of the former "Chicken Invaders" title — the `gameId`, package, routing, topology, and Redis keys stay `chicken-invaders` (rename blast-radius vs value; see ROADMAP decision log 2026-07-04). |
 | **Purpose** | Besides being a game: the framework's **acceptance test** — one folder + registry lines, zero new server code. The 4B upgrade also proved the framework's *reusable* seams (per-room `gameOptions`, RAM stats, joystick contract, sound manager, progression curves). |
 | **Pattern** | This document is the per-game design-doc template (`docs/designs/<gameId>.md`). It describes **as-built** behavior; the source of truth for exact shapes is `packages/shared-types/src/games/chicken-invaders.ts` + `packages/games/chicken-invaders/src/`. |
 
@@ -99,3 +99,18 @@ All of this lives in the client/shell (`GameShell.tsx`, `game-client-sdk`, `src/
 - **Client-side prediction.** The local ship is advanced against the wall clock from the player's own intent (`predict.ts` `advancePredicted`, a fractional-tick generalization of the engine step — unit-tested bit-identical at `dtTicks=1`), then reconciled toward the authoritative x on each STATE (hard-snap on respawn/teleport/large divergence/tab-resume, else a gentle lerp outside a deadband). 0-latency input with no engine, tick, or bandwidth change. Remote ships keep interpolation.
 - **Juice / game-feel.** Immediate-mode effects from the prev/target diff: screen shake (one `ctx` translate around the world layer) on player-hit / boss entry / boss-HP-bucket lost; ASCII explosion particles + floating "+score" on kills; a cosmetic combo/style meter (real score stays server-side); full-screen hit/boss flash; muzzle flash. SFX reuse the existing `manifest.sounds`.
 - **Client prefs (`RenderContext.clientPrefs`, sessionStorage `asciigame:clientprefs`).** ⚙-panel toggles: **prediction** on/off; **reduce-motion** (seeded from the OS `prefers-reduced-motion`; gates the juice layer + haptics); **show-hitbox** (draws the ship's collision radius). Mobile **haptics** (`navigator.vibrate`, feature-detected) on player-hit / boss entry.
+
+## 13. Difficulty presets — Dễ / Thường / Khó (ROADMAP 4B++) — engine, golden-safe by design
+
+A per-room preset chosen at create time. It threads through the **existing** option seam — no new transport, no engine reconstruction path: lobby `create-room` validates `options.difficulty` (`validateDifficulty`, gated on `GameConfig.supportsDifficulty`), stores it in the room's one `gameOptions` JSON field, and the server rebuilds `RoomInitConfig.gameOptions` from Redis on every (re)load — identical to `startLevel`. The engine reads `gameOptions.difficulty ?? 'NORMAL'`; difficulty is therefore *config-resident*, and `reduce` stays a pure function of `(state, inputs, config)` — the golden round-trip re-supplies it via config just like `balance`.
+
+**Golden-safety (the crux).** Each preset is a small set of integer multipliers (`DIFFICULTY` in `engine.ts`):
+
+| Knob | Applied at | EASY | NORMAL | HARD |
+|---|---|---|---|---|
+| enemy durability ‰ | folded into `wave.hpScalePermille` at `spawnLevel` (scales grunts/kinds/escorts/bosses) | 650 | **1000** | 1450 |
+| formation egg rate ‰ | `layFormationEggs` (roll drawn first, then compared to the scaled rate ⇒ RNG order fixed) | 600 | **1000** | 1450 |
+| boss reload ‰ | `bossReload()` wrapping every `bossCooldown(...)` | 1400 | **1000** | 700 |
+| starting lives Δ | `onPlayerJoin`, clamped to `[1, livesMax]` | +1 | **0** | −1 |
+
+At **NORMAL** every knob is an exact no-op: `mulPermille(x, 1000) === x` and lives Δ0, so a NORMAL room reproduces the original code path **byte-for-byte**. The serialized state is identical ⇒ the golden hash (`1919520767`) and 10k-tick simulator hold **without a re-pin**, and no new field is added to state (preferred over a stored `difficultyPermille`). EASY/HARD get their own pinned golden variants (`3283756408` / `3026663339`) proving each is independently deterministic (double-run + snapshot round-trip) and diverges from NORMAL. Verified live: the HUD shows 4 lives on EASY vs 2 on HARD, and HARD visibly rains more eggs. The lobby shows a Dễ/Thường/Khó selector (`data-testid=difficulty-{EASY,NORMAL,HARD}`); THƯỜNG is the default and stores nothing.
