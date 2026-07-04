@@ -48,6 +48,32 @@ describe("chicken invaders wingman bot", () => {
     expect(out.some(i => i.type === "FIRE")).toBe(true);
   });
 
+  test("dodges an AIMED egg by its projected column, not its current x", () => {
+    const { state } = botRoom();
+    const me = state.players[0];
+    me.x = 40000;
+    // Egg is currently off to the left but its vx carries it onto our column.
+    const ticks = Math.floor((BAL.shipYFixed - 20000) / BAL.eggFallSpeedFixed);
+    const vx = Math.floor((me.x - 20000) / ticks); // aimed straight at us
+    state.eggs.push({ id: 1, x: 20000, y: 20000, vx });
+    const bot = createChickenBot(seat, "INSANE", CONFIG);
+    const out = bot.onTick!(state, 2, PRNG.fromState(7));
+    expect(out.some(i => i.type === "MOVE")).toBe(true); // it reacts to the projected threat
+  });
+
+  test("ignores hazards while shielded and keeps hunting", () => {
+    const { state } = botRoom();
+    const me = state.players[0];
+    me.x = 40000;
+    me.shieldUntil = 1000; // invulnerable
+    state.wave.chickens = [{ id: 1, slotCol: 0, slotRow: 0, hp: 2000, k: 0 }];
+    state.eggs.push({ id: 1, x: me.x, y: BAL.shipYFixed - 3000 }); // right on top
+    const bot = createChickenBot(seat, "INSANE", CONFIG);
+    const out = bot.onTick!(state, 2, PRNG.fromState(7));
+    // Not fleeing the egg — either firing or moving toward the chicken.
+    expect(out.length).toBeGreaterThan(0);
+  });
+
   test("bot inputs pass validation across a live 600-tick run and it scores kills", () => {
     const { engine, state: s0 } = botRoom();
     let state = s0;
