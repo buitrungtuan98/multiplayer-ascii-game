@@ -172,9 +172,10 @@ export class RedisRoomStore implements RoomStore {
   }
 
   public async saveChallengeBest(gameId: string, kind: ChallengePeriod, stamp: string, roomId: string, score: number, ttlSeconds: number): Promise<void> {
+    // One round-trip, atomic set+TTL (like recordResults) so a crash between the
+    // two can't leave the ghost pointer without an expiry.
     const key = StatsKeys.challengeBest(gameId, kind, stamp);
-    await this.redis.zadd(key, "GT", score, roomId);
-    await this.redis.expire(key, ttlSeconds);
+    await this.redis.multi().zadd(key, "GT", score, roomId).expire(key, ttlSeconds).exec();
   }
 }
 

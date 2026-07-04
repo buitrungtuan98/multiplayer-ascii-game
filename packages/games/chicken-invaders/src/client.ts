@@ -418,11 +418,16 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
       if (humanIds.has(p.playerId) && p.score > best) { best = p.score; ghostId = p.playerId; }
     }
     if (!ghostId) return []; // no human in the recording → no ghost
-    return states.map(s => {
-      const g = s.players.find((p: ChickenPlayer) => p.playerId === ghostId);
-      return g
-        ? { x: g.x, score: g.score, alive: g.lives > 0 }
-        : { x: 0, score: 0, alive: false };
+    // Carry the last-known x/score across steps where the ghost is absent from
+    // players[] (a mid-run SYS_LEAVE, or the frames before a mid-game joiner exists),
+    // seeded from the first appearance — so the hidden ship never streaks in from x=0
+    // and the pace score never flickers to 0.
+    const raw = states.map(s => s.players.find((p: ChickenPlayer) => p.playerId === ghostId));
+    const firstSeen = raw.find(Boolean);
+    let carry = { x: firstSeen?.x ?? 0, score: firstSeen?.score ?? 0 };
+    return raw.map(g => {
+      if (g) carry = { x: g.x, score: g.score };
+      return { x: carry.x, score: carry.score, alive: !!g && g.lives > 0 };
     });
   },
 

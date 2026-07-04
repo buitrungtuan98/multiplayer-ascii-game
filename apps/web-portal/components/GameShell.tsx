@@ -86,6 +86,11 @@ function ghostSample(
   return { x, score: b.score, alive: b.alive };
 }
 
+// Ghost-race (ROADMAP 4B++): don't overlay a pace ghost from a record longer than
+// this — the client re-sim is synchronous, so a ~12k-frame record could hitch the
+// main thread. ~3.3 min of gameplay covers the vast majority of challenge runs.
+const GHOST_RESIM_FRAME_CAP = 6000;
+
 const DPAD: { label: string; keys: string[]; col: number; row: number }[] = [
   { label: '↖', keys: ['w', 'a'], col: 1, row: 1 },
   { label: '↑', keys: ['w'], col: 2, row: 1 },
@@ -193,6 +198,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    let ghostIdle: number | undefined; // pending idle/timeout handle for the ghost load
     (async () => {
       try {
         const creds = await resolveCredentials(roomCode);
@@ -233,8 +239,11 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         // game projects a ghost, load the record run and re-simulate it into a compact
         // track. Deferred to idle + best-effort so the ~12k-frame re-sim never blocks
         // the live connect, first paint, or input; failures leave the game untouched.
-        if (gameModule.extractGhostTrack) {
+        // Realtime games only: the ghost track is indexed by state.tick, which equals
+        // the step ordinal only when tick increments once per realtime step.
+        if (gameModule.extractGhostTrack && gameModule.manifest.config.tickRateHz > 0) {
           const loadGhost = async () => {
+            if (cancelled) return;
             try {
               const roomRes = await fetch(`${lobbyApiUrl()}/api/rooms/${roomCode}`);
               if (!roomRes.ok || cancelled) return;
@@ -243,6 +252,13 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
               const ghostRes = await fetch(`${lobbyApiUrl()}/api/challenge-ghost?gameId=${encodeURIComponent(creds.gameId)}&challenge=${meta.challenge}`);
               if (!ghostRes.ok || cancelled) return; // 404 = no ghost yet → silently skip
               const rec = await ghostRes.json() as ReplayRecording;
+              // The re-sim is synchronous (one engine.update + snapshot per frame); skip
+              // very long records so a pace ghost can't cost a multi-second main-thread
+              // hitch. The record still ranks on the board — it just isn't overlaid.
+              if (rec.frames.length > GHOST_RESIM_FRAME_CAP) {
+                console.info(`[ghost] record too long to overlay (${rec.frames.length} frames)`);
+                return;
+              }
               const createEngine = await ReplayEngineRegistry[creds.gameId]?.();
               if (!createEngine || cancelled) return;
               const cfg = gameModule.manifest.config;
@@ -256,13 +272,15 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
               if (cancelled) return;
               const track = gameModule.extractGhostTrack!(states);
               if (!cancelled && track.length > 0) ghostTrackRef.current = track;
-            } catch { /* ghost is best-effort — never disrupt the live game */ }
+            } catch (e) {
+              // Best-effort — never disrupt the live game — but log so a real
+              // re-sim/projection regression isn't indistinguishable from "no ghost yet".
+              console.warn('[ghost] load failed', e);
+            }
           };
-          if (typeof window.requestIdleCallback === 'function') {
-            window.requestIdleCallback(() => { void loadGhost(); }, { timeout: 2500 });
-          } else {
-            window.setTimeout(() => { void loadGhost(); }, 400);
-          }
+          ghostIdle = typeof window.requestIdleCallback === 'function'
+            ? window.requestIdleCallback(() => { void loadGhost(); }, { timeout: 2500 })
+            : window.setTimeout(() => { void loadGhost(); }, 400);
         }
       } catch (e) {
         setError(String(e instanceof Error ? e.message : e));
@@ -273,6 +291,10 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
       cancelled = true;
       socketRef.current?.close();
       ghostTrackRef.current = null; // rebuilt on remount (e.g. rematch)
+      if (ghostIdle !== undefined) {
+        if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(ghostIdle);
+        window.clearTimeout(ghostIdle); // harmless if it was an idle handle
+      }
     };
   }, [roomCode]);
 

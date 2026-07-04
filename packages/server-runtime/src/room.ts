@@ -450,10 +450,10 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
       // human score, keyed by roomId (its replay is the ghost). Only challenge rooms.
       const challenge = this.config.gameOptions?.challenge;
       if (challenge) {
-        const stamp = periodStamps(now)[challenge === "DAILY" ? "day" : "week"];
+        const period = challenge === "DAILY" ? "day" : "week";
+        const stamp = periodStamps(now)[period];
         const maxScore = Math.max(...scores.map(s => s.score));
-        const ttl = LEADERBOARD_TTL_SECONDS[challenge === "DAILY" ? "day" : "week"];
-        this.store.saveChallengeBest(this.config.gameId, challenge, stamp, this.roomId, maxScore, ttl)
+        this.store.saveChallengeBest(this.config.gameId, challenge, stamp, this.roomId, maxScore, LEADERBOARD_TTL_SECONDS[period])
           .catch(e => this.log.error("store saveChallengeBest failed", { roomId: this.roomId, error: String(e) }));
       }
     }
