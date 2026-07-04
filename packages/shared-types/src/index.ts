@@ -2,7 +2,7 @@
 // boundary (STANDARDS §4). Per-game types live under ./games/<gameId> (exported via
 // package.json subpaths), zod schemas under ./schemas/<gameId>.
 
-import type { BotDifficulty } from "./manifest";
+import type { BotDifficulty, GameRoomOptions } from "./manifest";
 
 export interface PlayerMetadata {
   playerId: string;
@@ -31,6 +31,8 @@ export interface CreateRoomPayload {
   hostName: string;
   visibility: RoomVisibility;
   bots?: { difficulty: BotDifficulty }[];
+  /** Per-room options (ROADMAP 4B-1); lobby-validated against the manifest. */
+  options?: GameRoomOptions;
 }
 
 /** POST /api/create-room and /api/join-room response. */
@@ -45,4 +47,5 @@ export interface RoomCredentials {
 export * from "./manifest";
 export * from "./engine";
 export * from "./protocol";
+export * from "./stats";
 export * from "./games/zombie-invasion";

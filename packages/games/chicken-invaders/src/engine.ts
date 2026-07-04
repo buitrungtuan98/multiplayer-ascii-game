@@ -387,4 +387,7 @@ export const chickenInvadersServer: ServerGameModule<State, Input, Balance> = {
   createEngine: (config: RoomInitConfig<Balance>) => new ChickenInvadersEngine(config),
   inputSchema: ChickenInvadersInputSchema,
   createBot: createChickenBot,
+  // RAM-stats seam (ROADMAP 4B-2): score + wave reached, read-only over state.
+  extractResult: (state) =>
+    state.players.map(p => ({ playerId: p.playerId, score: p.score, level: state.wave.index })),
 };

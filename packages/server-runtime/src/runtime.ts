@@ -41,10 +41,16 @@ export class GameRuntime<TState extends BaseGameState, TInput extends BaseInput,
   ) {
     this.telemetry = new Telemetry(module.manifest.config.gameId);
     this.allowAdHocRooms = opts.allowAdHocRooms ?? false;
+    // Rate limit resolution: explicit runtime opts (tests/ops) → the game's
+    // manifest inputPolicy (ROADMAP 4B-1) → the conservative default.
+    const inputPolicy = module.manifest.config.inputPolicy;
     this.roomOpts = {
       disconnectGraceMs: opts.disconnectGraceMs ?? 30_000,
       maxFrameBytes: opts.maxFrameBytes ?? 4096,
-      rateLimit: opts.rateLimit ?? { capacity: 10, refillPerSecond: 5 },
+      rateLimit: opts.rateLimit
+        ?? (inputPolicy
+          ? { capacity: inputPolicy.burst, refillPerSecond: inputPolicy.ratePerSecond }
+          : { capacity: 10, refillPerSecond: 5 }),
       now: opts.now ?? (() => Date.now()),
       botSchedulerTickMs: opts.botSchedulerTickMs ?? 250,
     };
@@ -78,6 +84,7 @@ export class GameRuntime<TState extends BaseGameState, TInput extends BaseInput,
       seed: meta?.seed || (FNV1a.hash(new TextEncoder().encode(roomId).buffer as ArrayBuffer) || 1),
       balance: cfg.balance,
       mapDimensions: cfg.mapDimensions,
+      gameOptions: meta?.gameOptions,
     };
 
     let restored: TState | null = null;

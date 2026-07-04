@@ -1,7 +1,7 @@
 import type { ZodType } from "zod";
 import type {
-  BaseGameState, BaseInput, BotDifficulty, GameManifest, IBotController,
-  RoomInitConfig, Seat,
+  BaseGameState, BaseInput, BotDifficulty, GameManifest, GameResultEntry,
+  IBotController, RoomInitConfig, Seat,
 } from "@ascii-game/shared-types";
 import type { BaseGameEngine } from "./base-engine";
 
@@ -23,4 +23,8 @@ export interface ServerGameModule<
   /** TURN_BASED games expose whose turn it is so the runtime/simulator can drive
    *  bot seats' onTurn (docs/BOTS.md §1.5) without knowing the state shape. */
   currentTurnPlayerId?(state: TState): string | null;
+  /** RAM-stats seam (ROADMAP 4B-2): per-player final result read from state at
+   *  FINISHED. Pure. The runtime maps playerId → seat username, drops bot seats
+   *  and zero scores, and records leaderboards + level checkpoints. */
+  extractResult?(state: TState): GameResultEntry[];
 }

@@ -1,9 +1,13 @@
 import { serve } from "bun";
 import { randomBytes, randomInt } from "crypto";
 import Redis from "ioredis";
-import type { BotDifficulty, RoomMetadata, RoomVisibility } from "@ascii-game/shared-types";
+import type {
+  BotDifficulty, GameRoomOptions, LeaderboardPeriod, RoomMetadata, RoomVisibility,
+} from "@ascii-game/shared-types";
+import { StatsKeys, normalizeStatsName, periodStamps } from "@ascii-game/shared-types";
 import { ManifestRegistry, Topology, workerWsUrl } from "@ascii-game/game-configs";
 import { createLogger, issueGuestToken } from "@ascii-game/server-runtime";
+import { validateStartLevel } from "./validation";
 
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 const PORT = parseInt(process.env.PORT || String(Topology.lobby.port), 10);
@@ -99,6 +103,14 @@ function json(body: unknown, req: Request, status = 200): Response {
   });
 }
 
+/** Highest level this player name has unlocked (RAM checkpoint; 1 = nothing). */
+async function getUnlockedLevel(gameId: string, name: string): Promise<number> {
+  if (!normalizeStatsName(name)) return 1;
+  const raw = await redis.get(StatsKeys.checkpoint(gameId, name));
+  const level = parseInt(raw || "1", 10);
+  return Number.isFinite(level) && level > 1 ? level : 1;
+}
+
 serve<{ gameId: string | null }>({
   port: PORT,
   async fetch(req, server) {
@@ -124,6 +136,48 @@ serve<{ gameId: string | null }>({
       return json(await getPublicRooms(gameId), req);
     }
 
+    // GET /api/game-stats — RAM play counters for every registered game (4B-2);
+    // the catalogs sort by these.
+    if (url.pathname === "/api/game-stats" && req.method === "GET") {
+      const ids = Object.keys(ManifestRegistry);
+      const counts = await redis.mget(ids.map(id => StatsKeys.plays(id)));
+      return json(
+        { plays: Object.fromEntries(ids.map((id, i) => [id, parseInt(counts[i] || "0", 10)])) },
+        req,
+      );
+    }
+
+    // GET /api/leaderboard?gameId=…&period=day|week|month — top 10 for the
+    // current period window (RAM sorted sets, best score per name).
+    if (url.pathname === "/api/leaderboard" && req.method === "GET") {
+      const gameId = url.searchParams.get("gameId") || "";
+      if (!ManifestRegistry[gameId]) return json({ error: "Invalid gameId" }, req, 400);
+      const period = (url.searchParams.get("period") || "day") as LeaderboardPeriod;
+      if (period !== "day" && period !== "week" && period !== "month") {
+        return json({ error: "Invalid period" }, req, 400);
+      }
+      const stamp = periodStamps(new Date())[period];
+      const flat = await redis.zrevrange(StatsKeys.leaderboard(gameId, period, stamp), 0, 9, "WITHSCORES");
+      const entries = [];
+      for (let i = 0; i + 1 < flat.length; i += 2) {
+        entries.push({ name: flat[i], score: parseInt(flat[i + 1], 10) });
+      }
+      return json({ gameId, period, stamp, entries }, req);
+    }
+
+    // GET /api/checkpoint?gameId=…&name=… — highest level this player name
+    // unlocked (RAM, TTL 30d). Drives the lobby's start-level selector.
+    if (url.pathname === "/api/checkpoint" && req.method === "GET") {
+      const gameId = url.searchParams.get("gameId") || "";
+      const name = url.searchParams.get("name") || "";
+      const manifest = ManifestRegistry[gameId];
+      if (!manifest) return json({ error: "Invalid gameId" }, req, 400);
+      if (!normalizeStatsName(name)) return json({ error: "Missing name" }, req, 400);
+      const cap = manifest.config.checkpoint?.maxStartLevel ?? 1;
+      const level = Math.min(await getUnlockedLevel(gameId, name), cap);
+      return json({ gameId, level }, req);
+    }
+
     // GET /api/rooms/:code — room lookup for the game shell (no seed, no hostId)
     const roomLookup = url.pathname.match(/^\/api\/rooms\/([A-Za-z0-9]{4,8})$/);
     if (roomLookup && req.method === "GET") {
@@ -132,12 +186,13 @@ serve<{ gameId: string | null }>({
       return json(publicRoomView(data), req);
     }
 
-    // POST /api/create-room {gameId, hostName, visibility, bots?}
+    // POST /api/create-room {gameId, hostName, visibility, bots?, options?}
     if (url.pathname === "/api/create-room" && req.method === "POST") {
       try {
         const payload = await req.json() as {
           gameId: string; hostName: string; visibility: RoomVisibility;
           bots?: { difficulty: BotDifficulty }[];
+          options?: GameRoomOptions;
         };
         const manifest = ManifestRegistry[payload.gameId];
         if (!manifest) return json({ error: "Invalid gameId" }, req, 400);
@@ -155,6 +210,13 @@ serve<{ gameId: string | null }>({
           if ((payload.bots?.length ?? 0) > 0 && bots.length !== payload.bots!.length) {
             return json({ error: "Unsupported bot configuration" }, req, 400);
           }
+          const unlocked = payload.options?.startLevel !== undefined
+            ? await getUnlockedLevel(payload.gameId, payload.hostName.trim())
+            : 1;
+          const startLevel = validateStartLevel(
+            payload.options, manifest.config.checkpoint?.maxStartLevel, unlocked,
+          );
+          if (!startLevel.ok) return json({ error: startLevel.error }, req, 400);
           const seed = randomInt(1, 2147483646);
           await redis.hset(`room:${roomCode}:metadata`, {
             id: roomCode,
@@ -169,8 +231,12 @@ serve<{ gameId: string | null }>({
             workerPort: String(workerPort),
             seed: String(seed),
             bots: JSON.stringify(bots),
+            ...(startLevel.startLevel !== null
+              ? { gameOptions: JSON.stringify({ startLevel: startLevel.startLevel }) }
+              : {}),
           });
           await redis.sadd(`rooms:index:${payload.gameId}`, roomCode);
+          await redis.incr(StatsKeys.plays(payload.gameId));
           await pubClient.publish("lobby_updates", "update");
 
           const token = issueGuestToken(
@@ -207,6 +273,7 @@ serve<{ gameId: string | null }>({
           { playerId, username: payload.username.trim(), roomId: payload.roomId, exp: Date.now() + TOKEN_TTL_MS },
           SECRET,
         );
+        await redis.incr(StatsKeys.plays(data.gameId));
         return json({
           roomId: payload.roomId,
           gameId: data.gameId,
