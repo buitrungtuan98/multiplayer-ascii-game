@@ -145,7 +145,7 @@ describe("ChickenInvadersEngine", () => {
     expect(s.players[0].score).toBe(chickens * BAL.scoreTable.chicken);
   });
 
-  test("cleared wave → grace → next wave, tougher; wave 5 is a BOSS", () => {
+  test("cleared level → grace → next level, tougher; level 5 is a MINI-BOSS", () => {
     const { engine, state } = playingState();
     state.wave.chickens = [];
     let s = engine.update(state, [], 100);
@@ -153,21 +153,23 @@ describe("ChickenInvadersEngine", () => {
 
     s = engine.update(s, [], 100 + BAL.waveGraceTicks);
     expect(s.wave.index).toBe(2);
-    expect(s.wave.chickens[0].hp).toBe(BAL.chickenBaseHp + BAL.chickenHpPerWave);
+    // Level-2 grunt hp follows the campaign curve, not the legacy per-wave step.
+    expect(s.wave.chickens.find(c => c.k === 0)!.hp).toBeGreaterThan(BAL.chickenBaseHp);
 
-    // Force-clear waves 2→4; the 5th spawn is a boss.
+    // Force-clear levels 2→4; the 5th spawn is a mini-boss with a grunt escort.
     let tick = 100 + BAL.waveGraceTicks;
-    for (let wave = 2; wave < 5; wave++) {
+    for (let lvl = 2; lvl < 5; lvl++) {
       s.wave.chickens = [];
+      s.boss = null;
       tick += 10;
       s = engine.update(s, [], tick);          // registers grace
       tick = s.wave.graceUntilTick;
-      s = engine.update(s, [], tick);          // spawns the next wave
+      s = engine.update(s, [], tick);          // spawns the next level
     }
     expect(s.wave.index).toBe(5);
+    expect(s.wave.mode).toBe("MINI_BOSS");
     expect(s.boss).not.toBeNull();
-    expect(s.boss!.hp).toBe(BAL.bossBaseHp);
-    expect(s.wave.chickens.length).toBe(0);
+    expect(s.boss!.kind).toBe("MINI");
   });
 
   test("all players out of lives → FINISHED; dead players' inputs are rejected", () => {
@@ -259,6 +261,110 @@ describe("held-state input model (ROADMAP 4B-5)", () => {
   });
 });
 
+describe("campaign engine behavior (ROADMAP 4B-6)", () => {
+  // Drive to a target level by force-clearing and jumping the grace timer.
+  function atLevel(target: number, opts?: { startLevel?: number }): { engine: ChickenInvadersEngine; state: ChickenInvadersStateV3 } {
+    const cfg = opts?.startLevel ? { ...CONFIG, gameOptions: { startLevel: opts.startLevel } } : CONFIG;
+    const engine = new ChickenInvadersEngine(cfg);
+    let s = engine.update(engine.initialize(), [join("p1"), start], 0);
+    let tick = 1;
+    while (s.wave.index < target) {
+      s.wave.chickens = [];
+      s.boss = null;
+      s.wave.endTick = 0; // short-circuit any bonus timer
+      s = engine.update(s, [], tick++);        // register grace / clear bonus
+      if (s.wave.graceUntilTick > 0) { tick = s.wave.graceUntilTick; s = engine.update(s, [], tick++); }
+    }
+    return { engine, state: s };
+  }
+
+  test("startLevel resumes at the requested level (clamped 1..100)", () => {
+    expect(new ChickenInvadersEngine({ ...CONFIG, gameOptions: { startLevel: 50 } })
+      .update(new ChickenInvadersEngine(CONFIG).initialize(), [join("p1"), start], 0).wave.index).toBe(50);
+    // Clamp: 0 → 1, 250 → 100.
+    const lo = new ChickenInvadersEngine({ ...CONFIG, gameOptions: { startLevel: 0 } });
+    expect(lo.update(lo.initialize(), [join("p1"), start], 0).wave.index).toBe(1);
+    const hi = new ChickenInvadersEngine({ ...CONFIG, gameOptions: { startLevel: 250 } });
+    expect(hi.update(hi.initialize(), [join("p1"), start], 0).wave.index).toBe(100);
+  });
+
+  test("mini-boss (L5) = ×5 grunt hp; main boss (L10) = ×15", () => {
+    const mini = atLevel(5).state;
+    expect(mini.boss?.kind).toBe("MINI");
+    const grunt5 = BAL.chickenBaseHp * 1632 / 1000; // hpMult(5)=1632
+    expect(mini.boss!.maxHp).toBe(Math.floor(grunt5) * 5);
+
+    const main = atLevel(10).state;
+    expect(main.boss?.kind).toBe("MAIN");
+    const grunt10 = Math.floor(BAL.chickenBaseHp * 2512 / 1000); // hpMult(10)=2512
+    expect(main.boss!.maxHp).toBe(grunt10 * 15);
+  });
+
+  test("main boss switches to the spread pattern below 50% hp (enrage derived from hp)", () => {
+    const { engine, state } = atLevel(10);
+    const boss = state.boss!;
+    // Above 50%: aimed single/burst eggs, no wide spread in one tick.
+    boss.hp = boss.maxHp;
+    boss.nextFireTick = 5;
+    let s = engine.update(state, [], 5);
+    expect(s.eggs.length).toBeLessThanOrEqual(1);
+
+    // Below 50%: a single fire tick emits the full spread volley.
+    s.boss!.hp = Math.floor(s.boss!.maxHp / 2) - 1;
+    s.boss!.nextFireTick = 20;
+    s.eggs = [];
+    s = engine.update(s, [], 20);
+    expect(s.eggs.length).toBe(BAL.mainBossSpreadCount);
+  });
+
+  test("clearing the final level (100) is VICTORY, not defeat", () => {
+    const { engine, state } = atLevel(100);
+    state.wave.chickens = [];
+    state.boss = null;
+    const s = engine.update(state, [], state.tick + 1);
+    expect(s.outcome).toBe("VICTORY");
+    expect(s.phase).toBe("FINISHED");
+  });
+
+  test("bonus meteor round spawns only meteors and ends on its timer", () => {
+    const { engine, state } = atLevel(11);
+    expect(state.wave.mode).toBe("BONUS_METEOR");
+    expect(state.wave.endTick).toBeGreaterThan(state.tick);
+    let s = state;
+    for (let i = 0; i < 120; i++) s = engine.update(s, [], s.tick + 1);
+    expect(s.meteors.length).toBeGreaterThan(0); // meteors rained
+    expect(s.wave.chickens.length).toBe(0);      // and nothing else
+    // Run past the timer → level advances (grace scheduled) and meteors cleared.
+    let guard = 0;
+    while (s.wave.index === 11 && guard++ < 800) s = engine.update(s, [], s.tick + 1);
+    expect(s.wave.index).toBeGreaterThan(11);
+  });
+
+  test("FOOD accumulates to a bonus missile and life; SHIELD grants timed invuln", () => {
+    const { engine, state } = playingState();
+    const me = state.players[0];
+    state.wave.chickens = [];
+    me.missiles = 0; me.lives = 1; me.x = 40000;
+    // Drop 12 food onto the ship → +1 missile at the 12th.
+    for (let i = 0; i < BAL.foodPerMissile; i++) {
+      state.drops.push({ id: 1000 + i, x: me.x, y: BAL.shipYFixed - BAL.dropFallSpeedFixed, kind: "FOOD" });
+    }
+    let s = engine.update(state, [], 1);
+    expect(s.players[0].food).toBe(BAL.foodPerMissile);
+    expect(s.players[0].missiles).toBe(1);
+
+    // SHIELD → invulnerable to an egg that would otherwise kill.
+    s.players[0].shieldUntil = 0;
+    s.drops.push({ id: 2000, x: s.players[0].x, y: BAL.shipYFixed - BAL.dropFallSpeedFixed, kind: "SHIELD" });
+    s = engine.update(s, [], 2);
+    expect(s.players[0].shieldUntil).toBeGreaterThan(2);
+    const livesBefore = s.players[0].lives;
+    s.eggs.push({ id: 3000, x: s.players[0].x, y: BAL.shipYFixed - BAL.eggFallSpeedFixed });
+    s = engine.update(s, [], 3);
+    expect(s.players[0].lives).toBe(livesBefore); // shield absorbed it
+  });
+});
+
 describe("golden master", () => {
   const script = {
     totalTicks: 400,
@@ -272,11 +378,11 @@ describe("golden master", () => {
     },
   };
 
-  // Re-pinned for V3 (ROADMAP 4B-5): held-state input fields + campaign/boss/
-  // outcome state additions changed the serialized shape (hash covers the full
-  // state). The scripted MOVE/FIRE behavior itself is tick-identical — the
-  // behavior suites above prove it. Previous pin (2c): 2312572947.
-  const PINNED_HASH = 1025261457;
+  // Re-pinned for the campaign (ROADMAP 4B-6): per-kind micro egg-rate and the
+  // new spawn/level model change the RNG consumption order and serialized shape.
+  // The scripted level-1 formation is all-GRUNT (kinds intro later), so the
+  // behavior suites above still hold. History: 2c 2312572947 → V3 1025261457.
+  const PINNED_HASH = 3464001;
 
   test("pinned hash, double-run, snapshot round-trip", () => {
     const r = runGolden((c) => new ChickenInvadersEngine(c), CONFIG, script);

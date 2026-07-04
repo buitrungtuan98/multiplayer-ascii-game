@@ -6,6 +6,11 @@ import type {
   ChickenPlayer, ChickenSlot, ChickenWave,
 } from "@ascii-game/shared-types/games/chicken-invaders";
 import { ChickenInvadersInputSchema } from "@ascii-game/shared-types/schemas/chicken-invaders";
+import { mulPermille, scaledPhase, crossedPeriod } from "@ascii-game/game-engine-sdk";
+import {
+  KIND, bossCooldown, bossSegments, eggFallSpeed, eggRateMicro, levelBaseHp, levelMode,
+  slotKind, speedMult,
+} from "./campaign";
 import { createChickenBot } from "./bot";
 import { manifest } from "./manifest";
 
@@ -76,17 +81,20 @@ export function diveOffset(phaseTick: number, bal: Balance): number {
   return half + triangleWave(phaseTick % bal.divePeriodTicks, bal.divePeriodTicks, half);
 }
 
-/** World position of a chicken slot (design §2: derived, never stored). */
+/** World position of a chicken slot (design §2: derived, never stored). The
+ *  formation clock is scaled by wave.speedPermille (ROADMAP 4B-6): at 1000‰ this
+ *  is identical to the pre-campaign behavior. */
 export function chickenPos(
   slot: ChickenSlot, wave: ChickenWave, bal: Balance, map: { x: number; y: number },
 ): { x: number; y: number } {
-  const origin = formationOrigin(wave.patternId, wave.phaseTick, bal, map);
+  const phase = scaledPhase(wave.phaseTick, wave.speedPermille || 1000);
+  const origin = formationOrigin(wave.patternId, phase, bal, map);
   const pos = {
     x: origin.x + slot.slotCol * bal.slotSpacingXFixed,
     y: origin.y + slot.slotRow * bal.slotSpacingYFixed,
   };
   if (wave.patternId === PATTERN.DIVE && slot.id === wave.diveChickenId) {
-    pos.y += diveOffset(wave.phaseTick, bal);
+    pos.y += diveOffset(phase, bal);
   }
   return pos;
 }
@@ -145,7 +153,15 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
   }
 
   protected onGameStart(state: State, rng: PRNG): void {
-    this.spawnWave(state, 1, rng);
+    // Checkpoint resume (ROADMAP 4B-4/6): clamp the requested start level 1..cap.
+    const requested = Math.floor(this.config.gameOptions?.startLevel ?? 1);
+    const level = Math.max(1, Math.min(this.balance.campaignLevels, requested || 1));
+    this.spawnLevel(state, level, 0, rng);
+  }
+
+  /** Living players (used for co-op HP scaling). */
+  private aliveCount(state: State): number {
+    return state.players.filter(p => p.lives > 0).length;
   }
 
   protected validateGameInput(_p: PlayerMetadata, input: Input, state: State): boolean {
@@ -196,52 +212,181 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
       if (p.autoFire) this.performFire(state, p, tick);
     }
 
-    // 2) Wave lifecycle: grace → next wave; the formation clock advances.
-    if (state.wave.graceUntilTick > 0) {
-      if (tick >= state.wave.graceUntilTick) this.spawnWave(state, state.wave.index + 1, rng);
+    // 2) Level lifecycle: grace → next level; the formation clock advances.
+    const w = state.wave;
+    if (w.graceUntilTick > 0) {
+      if (tick >= w.graceUntilTick) this.spawnLevel(state, w.index + 1, tick, rng);
     } else {
-      state.wave.phaseTick++;
-      // DIVE: pick the next diver at each period boundary.
-      if (state.wave.patternId === PATTERN.DIVE
-        && state.wave.chickens.length > 0
-        && state.wave.phaseTick % bal.divePeriodTicks === 0) {
-        state.wave.diveChickenId =
-          state.wave.chickens[rng.rangeFixed(0, state.wave.chickens.length - 1)].id;
+      w.phaseTick++;
+      // DIVE (or DIVER kinds): pick the next diver at each scaled-clock boundary.
+      if (w.chickens.length > 0
+        && (w.patternId === PATTERN.DIVE || w.chickens.some(c => c.k === KIND.DIVER))
+        && crossedPeriod(w.phaseTick, w.speedPermille, bal.divePeriodTicks)) {
+        const pool = w.patternId === PATTERN.DIVE
+          ? w.chickens
+          : w.chickens.filter(c => c.k === KIND.DIVER);
+        if (pool.length > 0) w.diveChickenId = pool[rng.rangeFixed(0, pool.length - 1)].id;
       }
     }
 
-    // 3) Egg laying: each chicken rolls per tick; the boss lays on its own rate.
-    const eggRate = Math.min(
-      bal.eggRatePermilleBase + (state.wave.index - 1) * bal.eggRatePermillePerWave,
-      bal.eggRatePermilleCap,
-    );
-    for (const slot of state.wave.chickens) {
-      if (rng.rangeFixed(0, 999) < eggRate) {
-        const pos = chickenPos(slot, state.wave, bal, map);
-        state.eggs.push({ id: state.nextEntityId++, x: pos.x, y: pos.y });
-      }
-    }
-    if (state.boss) {
-      state.boss.phase++;
-      state.boss.x = Math.floor(map.x / 2)
-        + triangleWave(state.boss.phase, Math.floor(bal.wheelPeriodTicks * 5 / 3), Math.floor(map.x / 3));
-      if (rng.rangeFixed(0, 999) < bal.bossEggRatePermille) {
-        state.eggs.push({ id: state.nextEntityId++, x: state.boss.x, y: state.boss.y });
-      }
+    // 3) Enemy fire + hazards, per mode.
+    if (w.mode === "BONUS_METEOR") this.stepMeteorSpawns(state, tick, rng);
+    else if (w.mode === "BONUS_GIFT") this.stepGiftRain(state, tick, rng);
+    else {
+      this.layFormationEggs(state, tick, rng);
+      if (state.boss) this.stepBoss(state, tick, rng);
     }
 
-    // 4) Projectiles fly; collisions resolve.
+    // 4) Projectiles + hazards fly; collisions resolve.
     this.stepShots(state, rng);
+    this.stepMeteors(state, tick, rng);
     this.stepEggs(state, tick);
-    this.stepDrops(state);
+    this.stepDrops(state, tick);
 
-    // 5) Cleared screen → grace, then the next (possibly boss) wave.
-    if (state.wave.graceUntilTick === 0
-      && state.wave.chickens.length === 0 && state.boss === null && state.wave.index > 0) {
-      state.wave.graceUntilTick = tick + bal.waveGraceTicks;
+    // 5) Level completion.
+    if (w.graceUntilTick === 0 && w.index > 0) {
+      const cleared = w.mode === "BONUS_METEOR" || w.mode === "BONUS_GIFT"
+        ? tick >= w.endTick
+        : w.chickens.length === 0 && state.boss === null;
+      if (cleared) {
+        state.meteors = [];
+        if (w.index >= bal.campaignLevels) state.outcome ??= "VICTORY"; // final boss down
+        else w.graceUntilTick = tick + bal.waveGraceTicks;
+      }
     }
 
     return state;
+  }
+
+  /** Formation egg-laying: per chicken, per tick, a per-kind micro-rate roll.
+   *  SHOOTER kinds fire eggs aimed at the nearest living player. PHANTOM kinds
+   *  don't fire (and can't be hit) while phased out. */
+  private layFormationEggs(state: State, tick: number, rng: PRNG): void {
+    const bal = this.balance;
+    const map = this.map;
+    const fall = eggFallSpeed(state.wave.index, bal);
+    for (const slot of state.wave.chickens) {
+      if (slot.k === KIND.PHANTOM && !this.phantomVisible(state.wave, tick)) continue;
+      if (rng.rangeFixed(0, 999_999) >= eggRateMicro(state.wave.index, slot.k, bal)) continue;
+      const pos = chickenPos(slot, state.wave, bal, map);
+      const egg: State["eggs"][number] = { id: state.nextEntityId++, x: pos.x, y: pos.y };
+      const kind = bal.enemyKinds[slot.k];
+      if (slot.k === KIND.SHOOTER && kind?.aimedVxMaxFixed) {
+        egg.vx = this.aimVx(state, pos.x, pos.y, fall, kind.aimedVxMaxFixed);
+      }
+      state.eggs.push(egg);
+    }
+  }
+
+  /** PHANTOM visibility cycle on the scaled clock: visible for N, hidden for M. */
+  private phantomVisible(wave: ChickenWave, _tick: number): boolean {
+    const bal = this.balance;
+    const period = bal.phantomVisibleTicks + bal.phantomHiddenTicks;
+    const p = scaledPhase(wave.phaseTick, wave.speedPermille) % period;
+    return p < bal.phantomVisibleTicks;
+  }
+
+  /** Horizontal egg velocity to intercept the nearest living player's column. */
+  private aimVx(state: State, sx: number, sy: number, fall: number, cap: number): number {
+    let best: ChickenPlayer | null = null;
+    let bestDx = Infinity;
+    for (const p of state.players) {
+      if (p.lives <= 0 || p.respawnUntil > state.tick) continue;
+      const dx = Math.abs(p.x - sx);
+      if (dx < bestDx) { bestDx = dx; best = p; }
+    }
+    if (!best) return 0;
+    const ticksToFall = Math.max(1, Math.floor((this.balance.shipYFixed - sy) / fall));
+    const vx = Math.floor((best.x - sx) / ticksToFall);
+    return Math.max(-cap, Math.min(cap, vx));
+  }
+
+  /** Boss stepping: scaled sweep, segmented body (weak point moves with hp),
+   *  explicit-cooldown fire. MAIN below 50% hp switches to a spread pattern and
+   *  sweeps/fires faster (enrage is DERIVED from hp — never a stored flag). */
+  private stepBoss(state: State, tick: number, rng: PRNG): void {
+    const bal = this.balance;
+    const map = this.map;
+    const boss = state.boss!;
+    const enraged = boss.kind === "MAIN" && boss.hp * 2 <= boss.maxHp;
+    const sweepSpeed = enraged ? mulPermille(boss.speedPermille, bal.mainBossEnrageSpeedPermille) : boss.speedPermille;
+    boss.phase++;
+    const sweepPhase = scaledPhase(boss.phase, sweepSpeed);
+    boss.x = Math.floor(map.x / 2)
+      + triangleWave(sweepPhase, Math.floor(bal.wheelPeriodTicks * 5 / 3), Math.floor(map.x / 3));
+
+    if (tick < boss.nextFireTick) return;
+    const fromX = this.bossWeakX(boss); // eggs erupt from the weak point's column
+    if (boss.kind === "MINI") {
+      const egg: State["eggs"][number] = { id: state.nextEntityId++, x: fromX, y: boss.y };
+      egg.vx = this.aimVx(state, fromX, boss.y, eggFallSpeed(state.wave.index, bal), bal.bossAimedVxMaxFixed);
+      state.eggs.push(egg);
+      boss.nextFireTick = tick + bossCooldown(state.wave.index, bal.miniBossFireBaseTicks, bal);
+      return;
+    }
+    // MAIN
+    if (enraged) {
+      const half = Math.floor(bal.mainBossSpreadCount / 2);
+      for (let i = -half; i <= half; i++) {
+        state.eggs.push({ id: state.nextEntityId++, x: fromX, y: boss.y, vx: i * bal.mainBossSpreadVxStepFixed });
+      }
+      const cd = Math.max(bal.minEnemyFireCooldownTicks,
+        mulPermille(bossCooldown(state.wave.index, bal.mainBossFireBaseTicks, bal), bal.mainBossEnrageCooldownPermille));
+      boss.nextFireTick = tick + cd;
+    } else {
+      const egg: State["eggs"][number] = { id: state.nextEntityId++, x: fromX, y: boss.y };
+      egg.vx = this.aimVx(state, fromX, boss.y, eggFallSpeed(state.wave.index, bal), bal.bossAimedVxMaxFixed);
+      state.eggs.push(egg);
+      if (boss.burstLeft > 1) {
+        boss.burstLeft--;
+        boss.nextFireTick = tick + bal.mainBossBurstGapTicks;
+      } else {
+        boss.burstLeft = bal.mainBossBurstSize;
+        boss.nextFireTick = tick + bossCooldown(state.wave.index, bal.mainBossFireBaseTicks, bal);
+      }
+    }
+    void rng;
+  }
+
+  /** Screen-x of the boss's current weak segment (its firing column). */
+  private bossWeakX(boss: NonNullable<State["boss"]>): number {
+    const bal = this.balance;
+    const { weakIndex } = bossSegments(Math.floor((boss.hp * 1000) / boss.maxHp), boss.segSeed, bal);
+    if (weakIndex < 0) return boss.x;
+    const col = weakIndex % bal.bossSegCols;
+    const spanW = (bal.bossSegCols - 1) * 2000;
+    return boss.x + col * 2000 - Math.floor(spanW / 2);
+  }
+
+  /** Bonus meteor spawns on a scaled cadence at random columns. */
+  private stepMeteorSpawns(state: State, tick: number, rng: PRNG): void {
+    const bal = this.balance;
+    const period = Math.max(12, Math.floor((bal.meteorSpawnBaseTicks * 1000) / speedMult(state.wave.index, bal)));
+    if (crossedPeriod(state.wave.phaseTick, 1000, period)) {
+      const hp = mulPermille(levelBaseHp(state.wave.index, bal), bal.meteorHpPermille);
+      state.meteors.push({
+        id: state.nextEntityId++,
+        x: rng.rangeFixed(2000, this.map.x - 2000),
+        y: 0,
+        hp,
+        vx: rng.rangeFixed(-bal.meteorVxJitterFixed, bal.meteorVxJitterFixed),
+      });
+    }
+  }
+
+  /** Bonus gift-rain: on a cadence, drop a random pickup at a random column. */
+  private stepGiftRain(state: State, _tick: number, rng: PRNG): void {
+    const bal = this.balance;
+    if (!crossedPeriod(state.wave.phaseTick, 1000, bal.giftRainPeriodTicks)) return;
+    const roll = rng.rangeFixed(0, 999);
+    const r = bal.giftRainRatesPermille;
+    const x = rng.rangeFixed(2000, this.map.x - 2000);
+    let kind: State["drops"][number]["kind"] | null = null;
+    if (roll < r.gift) kind = "GIFT";
+    else if (roll < r.gift + r.food) kind = "FOOD";
+    else if (roll < r.gift + r.food + r.missile) kind = "MISSILE";
+    else if (roll < r.gift + r.food + r.missile + r.shield) kind = "SHIELD";
+    if (kind) this.pushDrop(state, x, 0, kind);
   }
 
   private performFire(state: State, me: ChickenPlayer, tick: number): void {
@@ -261,7 +406,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
   }
 
   /** USE_MISSILE: clears every egg and blasts everything on screen (design §3).
-   *  Kills score normally but roll no drops — no drop storms. */
+   *  Kills score normally but rolls no drops — no drop storms. */
   private performMissile(state: State, me: ChickenPlayer): void {
     if (me.missiles <= 0) return;
     me.missiles--;
@@ -271,13 +416,19 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     for (const slot of state.wave.chickens) {
       slot.hp -= bal.missileDamage;
       if (slot.hp > 0) survivors.push(slot);
-      else me.score += bal.scoreTable.chicken;
+      else me.score += bal.enemyKinds[slot.k]?.score ?? bal.scoreTable.chicken;
     }
     state.wave.chickens = survivors;
+    state.meteors = state.meteors.filter(m => {
+      m.hp -= bal.missileDamage;
+      if (m.hp > 0) return true;
+      me.score += bal.scoreTable.food;
+      return false;
+    });
     if (state.boss) {
       state.boss.hp -= bal.missileDamage;
       if (state.boss.hp <= 0) {
-        me.score += bal.scoreTable.boss;
+        me.score += state.boss.kind === "MINI" ? bal.scoreTable.miniBoss : bal.scoreTable.boss;
         state.boss = null;
       }
     }
@@ -287,60 +438,154 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     const bal = this.balance;
     const map = this.map;
     const hit2 = bal.shotHitRadiusFixed * bal.shotHitRadiusFixed;
-    const bossHit2 = bal.bossHitRadiusFixed * bal.bossHitRadiusFixed;
+    const meteorHit2 = bal.meteorHitRadiusFixed * bal.meteorHitRadiusFixed;
     const remaining: State["playerShots"] = [];
 
     for (const shot of state.playerShots) {
-      shot.y -= bal.shotSpeedFixed;
-      if (shot.y < 0) continue;
+      shot.y += shot.vy ?? -bal.shotSpeedFixed;
+      shot.x += shot.vx ?? 0;
+      if (shot.y < 0 || shot.y > map.y || shot.x < 0 || shot.x > map.x) continue;
 
       let consumed = false;
       for (const slot of state.wave.chickens) {
+        if (slot.k === KIND.PHANTOM && !this.phantomVisible(state.wave, state.tick)) continue;
+        if (slot.id === shot.lastHitId) continue; // pierced through already
         const pos = chickenPos(slot, state.wave, bal, map);
         const dx = pos.x - shot.x;
         const dy = pos.y - shot.y;
         if (dx * dx + dy * dy <= hit2) {
-          consumed = true;
           slot.hp -= shot.dmg;
           if (slot.hp <= 0) {
             state.wave.chickens = state.wave.chickens.filter(c => c.id !== slot.id);
             if (state.wave.diveChickenId === slot.id) state.wave.diveChickenId = -1;
-            this.onChickenKilled(state, shot.ownerId, pos.x, pos.y, rng);
+            this.onChickenKilled(state, shot, pos.x, pos.y, slot.k, rng);
           }
+          if (this.pierceOrConsume(shot, slot.id)) { consumed = true; }
           break;
         }
       }
-      if (!consumed && state.boss) {
-        const dx = state.boss.x - shot.x;
-        const dy = state.boss.y - shot.y;
-        if (dx * dx + dy * dy <= bossHit2) {
-          consumed = true;
-          state.boss.hp -= shot.dmg;
-          if (state.boss.hp <= 0) {
-            const owner = state.players.find(p => p.playerId === shot.ownerId);
-            if (owner) owner.score += bal.scoreTable.boss;
-            state.boss = null;
+      if (!consumed) {
+        for (const m of state.meteors) {
+          if (m.id === shot.lastHitId) continue;
+          const dx = m.x - shot.x;
+          const dy = m.y - shot.y;
+          if (dx * dx + dy * dy <= meteorHit2) {
+            m.hp -= shot.dmg;
+            if (m.hp <= 0) {
+              state.meteors = state.meteors.filter(x => x.id !== m.id);
+              const killer = state.players.find(p => p.playerId === shot.ownerId);
+              if (killer) killer.score += bal.scoreTable.food;
+              this.rollDrop(state, m.x, m.y, bal.meteorDropRatesPermille, rng);
+            }
+            if (this.pierceOrConsume(shot, m.id)) { consumed = true; }
+            break;
           }
         }
       }
+      if (!consumed && state.boss) consumed = this.hitBoss(state, shot);
       if (!consumed) remaining.push(shot);
     }
     state.playerShots = remaining;
   }
 
-  private onChickenKilled(state: State, killerId: string, x: number, y: number, rng: PRNG): void {
+  /** Boss segment collision (ROADMAP 4B-6): a shot only lands on a segment that
+   *  is still intact (holes let shots through), the weak segment takes bonus
+   *  damage, others take reduced. */
+  private hitBoss(state: State, shot: State["playerShots"][number]): boolean {
     const bal = this.balance;
-    const killer = state.players.find(p => p.playerId === killerId);
-    if (killer) killer.score += bal.scoreTable.chicken;
-    const roll = rng.rangeFixed(0, 999);
-    const { gift, food, missile } = bal.dropRatesPermille;
-    if (roll < gift) {
-      state.drops.push({ id: state.nextEntityId++, x, y, kind: "GIFT" });
-    } else if (roll < gift + food) {
-      state.drops.push({ id: state.nextEntityId++, x, y, kind: "FOOD" });
-    } else if (roll < gift + food + missile) {
-      state.drops.push({ id: state.nextEntityId++, x, y, kind: "MISSILE" });
+    const boss = state.boss!;
+    const { alive, weakIndex } = bossSegments(Math.floor((boss.hp * 1000) / boss.maxHp), boss.segSeed, bal);
+    const spanW = (bal.bossSegCols - 1) * 2000;
+    const spanH = (bal.bossSegRows - 1) * 2000;
+    const segHalf = 1200;
+    for (let i = 0; i < alive.length; i++) {
+      if (!alive[i]) continue;
+      const col = i % bal.bossSegCols;
+      const row = Math.floor(i / bal.bossSegCols);
+      const sx = boss.x + col * 2000 - Math.floor(spanW / 2);
+      const sy = boss.y + row * 2000 - Math.floor(spanH / 2);
+      if (Math.abs(sx - shot.x) <= segHalf && Math.abs(sy - shot.y) <= segHalf) {
+        const mult = i === weakIndex ? bal.bossWeakHitPermille : bal.bossBodyHitPermille;
+        boss.hp -= mulPermille(shot.dmg, mult);
+        if (boss.hp <= 0) {
+          const owner = state.players.find(p => p.playerId === shot.ownerId);
+          if (owner) owner.score += boss.kind === "MINI" ? bal.scoreTable.miniBoss : bal.scoreTable.boss;
+          state.boss = null;
+        }
+        return this.pierceOrConsume(shot, -1);
+      }
     }
+    return false;
+  }
+
+  /** LASER pierce bookkeeping: decrement pierce, remember the last hit id to
+   *  avoid re-hitting the same entity while overlapping. Returns true if the shot
+   *  is consumed (should stop). */
+  private pierceOrConsume(shot: State["playerShots"][number], hitId: number): boolean {
+    const pierce = (shot.pierceLeft ?? 1) - 1;
+    if (pierce > 0) {
+      shot.pierceLeft = pierce;
+      shot.lastHitId = hitId;
+      return false;
+    }
+    return true;
+  }
+
+  private onChickenKilled(
+    state: State, shot: State["playerShots"][number], x: number, y: number, kind: number, rng: PRNG,
+  ): void {
+    const bal = this.balance;
+    const killer = state.players.find(p => p.playerId === shot.ownerId);
+    if (killer) killer.score += bal.enemyKinds[kind]?.score ?? bal.scoreTable.chicken;
+    this.rollDrop(state, x, y, bal.dropRatesPermille, rng);
+  }
+
+  /** Shared drop roll: gift / food / missile at the given rates (permille). */
+  private rollDrop(
+    state: State, x: number, y: number,
+    rates: { gift: number; food: number; missile: number }, rng: PRNG,
+  ): void {
+    const roll = rng.rangeFixed(0, 999);
+    if (roll < rates.gift) this.pushDrop(state, x, y, "GIFT");
+    else if (roll < rates.gift + rates.food) this.pushDrop(state, x, y, "FOOD");
+    else if (roll < rates.gift + rates.food + rates.missile) this.pushDrop(state, x, y, "MISSILE");
+  }
+
+  private pushDrop(state: State, x: number, y: number, kind: State["drops"][number]["kind"]): void {
+    state.drops.push({ id: state.nextEntityId++, x, y, kind });
+  }
+
+  /** Meteor hazards (bonus rounds): fall + drift, and hit ships like eggs do. */
+  private stepMeteors(state: State, tick: number, _rng: PRNG): void {
+    if (state.meteors.length === 0) return;
+    const bal = this.balance;
+    const map = this.map;
+    const hit2 = bal.shipHitRadiusFixed * bal.shipHitRadiusFixed;
+    const remaining: State["meteors"] = [];
+    for (const m of state.meteors) {
+      m.y += bal.meteorFallSpeedFixed;
+      m.x = Math.max(0, Math.min(map.x, m.x + m.vx));
+      if (m.y > map.y) continue;
+      let hit = false;
+      for (const p of state.players) {
+        if (p.lives <= 0 || p.respawnUntil > tick || p.shieldUntil > tick) continue;
+        const dx = p.x - m.x;
+        const dy = bal.shipYFixed - m.y;
+        if (dx * dx + dy * dy <= hit2) { hit = true; this.hurtPlayer(p, tick); break; }
+      }
+      if (!hit) remaining.push(m);
+    }
+    state.meteors = remaining;
+  }
+
+  /** A ship taking a hit: lose a life + a weapon level, gain respawn invuln, and
+   *  drop held intent on final death. Shared by eggs and meteors. */
+  private hurtPlayer(p: ChickenPlayer, tick: number): void {
+    const bal = this.balance;
+    p.lives--;
+    p.weaponLevel = Math.max(1, p.weaponLevel - 1) as ChickenPlayer["weaponLevel"];
+    p.respawnUntil = tick + bal.respawnTicks;
+    if (p.lives <= 0) { p.heldDir = 0; p.moveTargetX = -1; p.autoFire = false; }
   }
 
   private stepEggs(state: State, tick: number): void {
@@ -351,24 +596,18 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
 
     for (const egg of state.eggs) {
       egg.y += bal.eggFallSpeedFixed;
-      if (egg.y > map.y) continue;
+      egg.x += egg.vx ?? 0;
+      if (egg.y > map.y || egg.x < 0 || egg.x > map.x) continue;
 
       let smashed = false;
       for (const p of state.players) {
-        if (p.lives <= 0 || p.respawnUntil > tick) continue; // out / invulnerable
+        // out / respawn-invulnerable / shielded all pass through
+        if (p.lives <= 0 || p.respawnUntil > tick || p.shieldUntil > tick) continue;
         const dx = p.x - egg.x;
         const dy = bal.shipYFixed - egg.y;
         if (dx * dx + dy * dy <= hit2) {
           smashed = true;
-          p.lives--;
-          p.weaponLevel = Math.max(1, p.weaponLevel - 1) as ChickenPlayer["weaponLevel"];
-          p.respawnUntil = tick + bal.respawnTicks;
-          if (p.lives <= 0) {
-            // Final death → spectator: held intent must not survive the ship.
-            p.heldDir = 0;
-            p.moveTargetX = -1;
-            p.autoFire = false;
-          }
+          this.hurtPlayer(p, tick);
           break;
         }
       }
@@ -377,7 +616,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     state.eggs = remaining;
   }
 
-  private stepDrops(state: State): void {
+  private stepDrops(state: State, tick: number): void {
     const bal = this.balance;
     const map = this.map;
     const pick2 = bal.dropPickupRadiusFixed * bal.dropPickupRadiusFixed;
@@ -394,13 +633,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
         const dy = bal.shipYFixed - drop.y;
         if (dx * dx + dy * dy <= pick2) {
           caught = true;
-          if (drop.kind === "GIFT") {
-            p.weaponLevel = Math.min(4, p.weaponLevel + 1) as ChickenPlayer["weaponLevel"];
-          } else if (drop.kind === "FOOD") {
-            p.score += bal.scoreTable.food;
-          } else {
-            p.missiles++;
-          }
+          this.applyPickup(p, drop, tick);
           break;
         }
       }
@@ -409,36 +642,77 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     state.drops = remaining;
   }
 
-  private spawnWave(state: State, index: number, rng: PRNG): void {
+  /** Pickup effects. GIFT weapon-type switch/level semantics land in 4B-7; here a
+   *  GIFT bumps the level. FOOD accumulates toward missile/life thresholds; SHIELD
+   *  grants timed invulnerability (guns stay hot). */
+  private applyPickup(p: ChickenPlayer, drop: State["drops"][number], tick: number): void {
     const bal = this.balance;
-    const isBoss = index > 0 && index % bal.bossEveryNWaves === 0;
+    if (drop.kind === "GIFT") {
+      p.weaponLevel = Math.min(4, p.weaponLevel + 1) as ChickenPlayer["weaponLevel"];
+    } else if (drop.kind === "FOOD") {
+      p.food++;
+      p.score += bal.scoreTable.food;
+      if (p.food % bal.foodPerMissile === 0) p.missiles = Math.min(bal.missilesMax, p.missiles + 1);
+      if (p.food % bal.foodPerLife === 0) p.lives = Math.min(bal.livesMax, p.lives + 1);
+    } else if (drop.kind === "SHIELD") {
+      p.shieldUntil = tick + bal.shieldTicks;
+    } else {
+      p.missiles = Math.min(bal.missilesMax, p.missiles + 1);
+    }
+  }
+
+  /** Build the level's screen (ROADMAP 4B-6): formation of mixed kinds, a mini or
+   *  main boss, or a bonus round — all derived from the level index. */
+  private spawnLevel(state: State, index: number, tick: number, rng: PRNG): void {
+    const bal = this.balance;
+    const mode = levelMode(index, bal);
+    const speed = speedMult(index, bal);
+    const coop = 1000 + bal.coopHpPerExtraPlayerPermille * Math.max(0, this.aliveCount(state) - 1);
     state.wave = {
-      index,
-      mode: isBoss ? "MAIN_BOSS" : "FORMATION",
+      index, mode,
       patternId: rng.rangeFixed(0, 2),
       phaseTick: 0,
-      speedPermille: 1000,
-      hpScalePermille: 1000,
+      speedPermille: speed,
+      hpScalePermille: coop,
       chickens: [],
       diveChickenId: -1,
       graceUntilTick: 0,
-      endTick: 0,
+      endTick: (mode === "BONUS_METEOR" || mode === "BONUS_GIFT") ? tick + bal.bonusDurationTicks : 0,
     };
-    if (isBoss) {
-      const bossIndex = Math.floor(index / bal.bossEveryNWaves) - 1;
-      const hp = bal.bossBaseHp + bossIndex * bal.bossHpPerBoss;
+    state.boss = null;
+    state.meteors = [];
+
+    const gruntHp = mulPermille(levelBaseHp(index, bal), coop);
+    const kindHp = (k: number) => mulPermille(gruntHp, bal.enemyKinds[k]?.hpPermille ?? 1000);
+
+    if (mode === "MAIN_BOSS" || mode === "MINI_BOSS") {
+      const mult = mode === "MAIN_BOSS" ? bal.mainBossHpMultPermille : bal.miniBossHpMultPermille;
+      const hp = mulPermille(gruntHp, mult);
       state.boss = {
-        kind: "MAIN", hp, maxHp: hp,
+        kind: mode === "MAIN_BOSS" ? "MAIN" : "MINI",
+        hp, maxHp: hp,
         x: Math.floor(this.map.x / 2), y: bal.bossYFixed, phase: 0,
-        speedPermille: 1000, nextFireTick: 0, burstLeft: 0,
+        speedPermille: speed, nextFireTick: tick + 30, burstLeft: bal.mainBossBurstSize,
         segSeed: hash32(this.config.seed, index),
       };
+      // Mini-bosses bring a grunt escort row so the beat isn't an empty duel.
+      if (mode === "MINI_BOSS") {
+        for (let row = 0; row < bal.miniBossEscortRows; row++) {
+          for (let col = 0; col < bal.formationCols; col++) {
+            state.wave.chickens.push({ id: state.nextEntityId++, slotCol: col, slotRow: row, hp: gruntHp, k: KIND.GRUNT });
+          }
+        }
+      }
       return;
     }
-    const hp = bal.chickenBaseHp + (index - 1) * bal.chickenHpPerWave;
+
+    if (mode === "BONUS_METEOR" || mode === "BONUS_GIFT") return; // spawns happen on cadence in reduce
+
+    // FORMATION: mixed kinds, deterministic placement.
     for (let row = 0; row < bal.formationRows; row++) {
       for (let col = 0; col < bal.formationCols; col++) {
-        state.wave.chickens.push({ id: state.nextEntityId++, slotCol: col, slotRow: row, hp, k: 0 });
+        const k = slotKind(index, row, col, bal);
+        state.wave.chickens.push({ id: state.nextEntityId++, slotCol: col, slotRow: row, hp: kindHp(k), k });
       }
     }
   }

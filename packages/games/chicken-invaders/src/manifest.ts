@@ -35,25 +35,79 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
       wheelPeriodTicks: 360,
       divePeriodTicks: 150,
       diveDepthFixed: 25000,
-      eggRatePermilleBase: 3,
-      eggRatePermillePerWave: 1,
-      eggRatePermilleCap: 15,
       eggFallSpeedFixed: 800,
       dropRatesPermille: { gift: 120, food: 300, missile: 40 },
       dropFallSpeedFixed: 600,
       dropPickupRadiusFixed: 3000,
       missileDamage: 10000,
-      bossEveryNWaves: 5,
-      bossBaseHp: 60000,
-      bossHpPerBoss: 20000,
       bossYFixed: 12000,
-      bossSpeedFixed: 600,
       bossHitRadiusFixed: 6000,
-      bossEggRatePermille: 30,
+      shieldTicks: 120,       // 4 s invulnerability (guns stay hot)
+      foodPerMissile: 12,     // every 12 food → +1 missile
+      foodPerLife: 40,        // every 40 food → +1 life
+      livesMax: 6,
+      missilesMax: 5,
       livesStart: 3,
       respawnTicks: 60,
       waveGraceTicks: 90,
-      scoreTable: { chicken: 100, boss: 5000, food: 50 },
+      scoreTable: { chicken: 100, boss: 5000, food: 50, miniBoss: 2000 },
+
+      // Campaign difficulty curves (apply the product formulas exactly).
+      campaignLevels: 100,
+      hpCurve: { linPermille: 150, quadPermille: 2 },     // 1 + 0.15ΔL + 0.002ΔL²
+      speedCurve: { linPermille: 30, capPermille: 2500 }, // 1 + 0.03ΔL, cap ×2.5
+      rateCurve: { linPermille: 20 },                     // /(1 + 0.02ΔL) ≈ ×(1+0.02ΔL) fire density
+      minEnemyFireCooldownTicks: 15,                      // 0.5 s at 30 Hz (boss floor)
+      eggRateMicroBase: 3000,                             // 3‰ per chicken per tick
+      eggRateMicroCap: 15000,
+      eggFallLevelCouplingPermille: 500,                  // eggs speed up at half the enemy rate
+      coopHpPerExtraPlayerPermille: 350,                  // +35% enemy hp per extra living player
+
+      // Enemy kinds (index = kind id): GRUNT, SWARM, TANK, DIVER, SHOOTER, PHANTOM.
+      enemyKinds: [
+        { hpPermille: 1000, firePermille: 1000, score: 100 },                          // 0 GRUNT
+        { hpPermille: 500, firePermille: 1200, score: 80 },                            // 1 SWARM
+        { hpPermille: 3000, firePermille: 500, score: 250 },                           // 2 TANK
+        { hpPermille: 800, firePermille: 800, score: 150 },                            // 3 DIVER
+        { hpPermille: 1200, firePermille: 1400, score: 200, aimedVxMaxFixed: 900 },    // 4 SHOOTER
+        { hpPermille: 900, firePermille: 1000, score: 180 },                           // 5 PHANTOM
+      ],
+      kindIntroLevels: { swarm: 3, tank: 4, diver: 7, shooter: 13, phantom: 21 },
+      kindRampDivisors: { swarm: 5, tank: 6, diver: 7, shooter: 8, phantom: 10 },
+      phantomVisibleTicks: 60,
+      phantomHiddenTicks: 30,
+
+      // Segmented ASCII bosses.
+      miniBossEveryNLevels: 5,
+      mainBossEveryNLevels: 10,
+      miniBossHpMultPermille: 5000,
+      mainBossHpMultPermille: 15000,
+      miniBossFireBaseTicks: 36,
+      mainBossFireBaseTicks: 45,
+      mainBossBurstSize: 3,
+      mainBossBurstGapTicks: 4,
+      mainBossEnrageCooldownPermille: 750,
+      mainBossEnrageSpeedPermille: 1250,
+      mainBossSpreadCount: 7,
+      mainBossSpreadVxStepFixed: 600,
+      bossAimedVxMaxFixed: 1200,
+      miniBossEscortRows: 1,
+      bossSegCols: 7,
+      bossSegRows: 3,
+      bossErosionPermille: 700,
+      bossWeakHitPermille: 2500,
+      bossBodyHitPermille: 600,
+
+      // Bonus rounds.
+      bonusDurationTicks: 600,          // 20 s
+      meteorSpawnBaseTicks: 45,
+      meteorHpPermille: 1500,
+      meteorFallSpeedFixed: 1100,
+      meteorHitRadiusFixed: 3000,
+      meteorVxJitterFixed: 400,
+      meteorDropRatesPermille: { gift: 40, food: 700, missile: 0 },
+      giftRainPeriodTicks: 20,
+      giftRainRatesPermille: { gift: 350, food: 450, missile: 100, shield: 100 },
     },
     botSupport: {
       maxBots: 3,
@@ -110,16 +164,24 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
   sprites: {
     SHIP: { text: "/-A-\\", color: "#33FFFF" },
     SHIP_RESPAWN: { text: "/-A-\\", color: "#555555" },
-    CHICKEN: {
-      text: "('>\n//\\",
-      color: "#FFFF33",
-      frames: ["('>\n//\\", "('>\n\\\\/"],
-    },
+    // Enemy kinds (all ASCII): GRUNT/SWARM/TANK/DIVER/SHOOTER/PHANTOM.
+    CHICKEN: { text: "('>\n//\\", color: "#FFFF33", frames: ["('>\n//\\", "('>\n\\\\/"] }, // GRUNT
+    SWARM: { text: "vv", color: "#AAFF33", frames: ["vv", "ww"] },
+    TANK: { text: "[#]\n{#}", color: "#FF8833", frames: ["[#]\n{#}", "{#}\n[#]"] },
+    DIVER: { text: "\\o/", color: "#33FFAA", frames: ["\\o/", "/o\\"] },
+    SHOOTER: { text: "<*>", color: "#FF5599", frames: ["<*>", ">*<"] },
+    PHANTOM: { text: "(~)", color: "#AA88FF", frames: ["(~)", "(-)"] },
     EGG: { text: "o", color: "#FFFFFF" },
     SHOT: { text: "|", color: "#33FF33" },
+    METEOR: { text: "*#*", color: "#BBBBBB", frames: ["*#*", "#*#"] },
     MISSILE_DROP: { text: "!", color: "#FF9933" },
     FOOD: { text: "&", color: "#FF9966" },
     GIFT: { text: "?", color: "#FF33FF" },
+    SHIELD_DROP: { text: "O", color: "#33CCFF" },
+    // Boss segment tile (the client draws a live grid of these; destroyed segments
+    // are skipped and the weak segment flashes).
+    BOSS_SEG: { text: "#", color: "#FF3333" },
+    BOSS_WEAK: { text: "@", color: "#FFEE33" },
     BOSS: {
       text: "@WWW@\nWWWWW\n@WWW@",
       color: "#FF3333",

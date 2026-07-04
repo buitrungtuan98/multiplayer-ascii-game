@@ -16,6 +16,14 @@ export type WeaponType = typeof WEAPONS[number];
 /** Campaign screen modes (4B-6). Bonus rounds end on a timer (wave.endTick). */
 export type ChickenWaveMode = 'FORMATION' | 'MINI_BOSS' | 'MAIN_BOSS' | 'BONUS_METEOR' | 'BONUS_GIFT';
 
+/** Per-kind tuning (index = kind id, see ChickenSlot.k). */
+export interface ChickenKind {
+  hpPermille: number;      // × the level base hp
+  firePermille: number;    // × the level egg rate
+  score: number;           // kill score
+  aimedVxMaxFixed?: number; // SHOOTER: aimed-egg horizontal speed cap
+}
+
 export interface ChickenInvadersBalance {
   shipSpeedFixed: number;          // 1500 per held tick / MOVE nudge
   shipYFixed: number;              // ships fly on a fixed row near the bottom
@@ -24,8 +32,8 @@ export interface ChickenInvadersBalance {
   shotSpeedFixed: number;          // upward per tick
   shotDamage: number;              // per shot
   shotHitRadiusFixed: number;      // shot→chicken collision radius
-  chickenBaseHp: number;
-  chickenHpPerWave: number;
+  chickenBaseHp: number;           // level-1 GRUNT hp; scaled by hpCurve
+  chickenHpPerWave: number;        // legacy; superseded by hpCurve (kept for tuning refs)
   formationCols: number;
   formationRows: number;
   slotSpacingXFixed: number;
@@ -38,25 +46,70 @@ export interface ChickenInvadersBalance {
   wheelPeriodTicks: number;
   divePeriodTicks: number;         // DIVE pattern: one dive per period
   diveDepthFixed: number;
-  eggRatePermilleBase: number;     // per chicken per tick
-  eggRatePermillePerWave: number;
-  eggRatePermilleCap: number;
   eggFallSpeedFixed: number;
   dropRatesPermille: { gift: number; food: number; missile: number }; // on chicken kill
   dropFallSpeedFixed: number;
   dropPickupRadiusFixed: number;
   missileDamage: number;           // USE_MISSILE: to every chicken + boss
-  bossEveryNWaves: number;
-  bossBaseHp: number;
-  bossHpPerBoss: number;
   bossYFixed: number;
-  bossSpeedFixed: number;          // side-to-side sweep
   bossHitRadiusFixed: number;
-  bossEggRatePermille: number;
+  shieldTicks: number;             // SHIELD pickup invulnerability (4B-7)
+  foodPerMissile: number;          // FOOD accumulator threshold → +1 missile
+  foodPerLife: number;             // FOOD accumulator threshold → +1 life
+  livesMax: number;
+  missilesMax: number;
   livesStart: number;
   respawnTicks: number;            // invulnerable + guns-cold after losing a life
   waveGraceTicks: number;
-  scoreTable: { chicken: number; boss: number; food: number };
+  scoreTable: { chicken: number; boss: number; food: number; miniBoss: number };
+
+  // --- 100-level campaign (ROADMAP 4B-6) ---
+  campaignLevels: number;                    // 100 (VICTORY on clearing this level)
+  hpCurve: { linPermille: number; quadPermille: number };
+  speedCurve: { linPermille: number; capPermille: number };
+  rateCurve: { linPermille: number };
+  minEnemyFireCooldownTicks: number;         // boss fire-rate floor (0.5 s = 15 @30 Hz)
+  eggRateMicroBase: number;                  // per-million per chicken per tick (3000 = 3‰)
+  eggRateMicroCap: number;                   // safety cap
+  eggFallLevelCouplingPermille: number;      // how much egg speed follows the speed curve
+  coopHpPerExtraPlayerPermille: number;      // +HP per extra living player (0 = off)
+  enemyKinds: ChickenKind[];                 // index = kind id
+  kindIntroLevels: { swarm: number; tank: number; diver: number; shooter: number; phantom: number };
+  kindRampDivisors: { swarm: number; tank: number; diver: number; shooter: number; phantom: number };
+  phantomVisibleTicks: number;               // PHANTOM: shown for N of the cycle...
+  phantomHiddenTicks: number;                // ...then hidden for N (untargetable, no eggs)
+
+  // --- bosses (segmented ASCII, ROADMAP 4B-6) ---
+  miniBossEveryNLevels: number;              // 5
+  mainBossEveryNLevels: number;              // 10
+  miniBossHpMultPermille: number;            // 5000 = ×5 the level grunt hp
+  mainBossHpMultPermille: number;            // 15000 = ×15
+  miniBossFireBaseTicks: number;
+  mainBossFireBaseTicks: number;
+  mainBossBurstSize: number;                 // aimed-phase shots per burst
+  mainBossBurstGapTicks: number;
+  mainBossEnrageCooldownPermille: number;    // < 50% hp: cooldown × this (750 = 25% faster)
+  mainBossEnrageSpeedPermille: number;       // < 50% hp: sweep speed × this
+  mainBossSpreadCount: number;               // enraged spread egg count
+  mainBossSpreadVxStepFixed: number;
+  bossAimedVxMaxFixed: number;
+  miniBossEscortRows: number;                // grunt rows accompanying a mini-boss
+  bossSegCols: number;                       // segment grid (weak point + erosion)
+  bossSegRows: number;
+  bossErosionPermille: number;               // fraction of segments that erode by 0 hp (700 = 70%)
+  bossWeakHitPermille: number;               // damage × when hitting the weak segment
+  bossBodyHitPermille: number;               // damage × when hitting a normal segment
+
+  // --- bonus rounds (ROADMAP 4B-6) ---
+  bonusDurationTicks: number;                // timer-ended (structural liveness)
+  meteorSpawnBaseTicks: number;
+  meteorHpPermille: number;                  // × level grunt hp
+  meteorFallSpeedFixed: number;
+  meteorHitRadiusFixed: number;
+  meteorVxJitterFixed: number;
+  meteorDropRatesPermille: { gift: number; food: number; missile: number };
+  giftRainPeriodTicks: number;
+  giftRainRatesPermille: { gift: number; food: number; missile: number; shield: number };
 }
 
 export interface ChickenPlayer {

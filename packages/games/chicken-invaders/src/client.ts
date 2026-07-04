@@ -7,6 +7,7 @@ import type {
   ChickenInvadersClientInput, ChickenInvadersStateV3,
 } from "@ascii-game/shared-types/games/chicken-invaders";
 import { chickenPos } from "./engine";
+import { bossSegments } from "./campaign";
 import { manifest } from "./manifest";
 
 type Input = ChickenInvadersClientInput;
@@ -14,6 +15,16 @@ type Input = ChickenInvadersClientInput;
 const tmp = new Vector2();
 const MAP = manifest.config.mapDimensions!;
 const BAL = manifest.config.balance;
+
+// Enemy kind id → sprite id (index = ChickenSlot.k).
+const KIND_SPRITE = ["CHICKEN", "SWARM", "TANK", "DIVER", "SHOOTER", "PHANTOM"];
+const PHANTOM_KIND = 5;
+
+function phantomShown(wave: ChickenInvadersStateV3["wave"], _timeMs: number): boolean {
+  const period = BAL.phantomVisibleTicks + BAL.phantomHiddenTicks;
+  const phase = Math.floor((wave.phaseTick * (wave.speedPermille || 1000)) / 1000) % period;
+  return phase < BAL.phantomVisibleTicks;
+}
 
 // Module-closure input state (single local player per client). Keyboard chord: the
 // held direction is right − left, so pressing D while A is held gives +1, and
@@ -67,21 +78,44 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
     // phone (cssScale ≈ 0.49 on a 390 px viewport); clamp so desktop stays sane.
     const hud = (css: number) => Math.min(26, Math.round(css / (rc.cssScale ?? 1)));
 
-    // Chickens (derived positions — same pure function the engine uses).
+    // Enemies (derived positions — same pure function the engine uses). Each kind
+    // has its own ASCII sprite; phantoms fade out on their hidden phase.
     for (const slot of target.wave.chickens) {
+      if (slot.k === PHANTOM_KIND && !phantomShown(target.wave, timeMs)) {
+        ctx2d.globalAlpha = 0.25;
+      }
       const pos = chickenPos(slot, target.wave, BAL, MAP);
       camera.toScreen(pos.x, pos.y, tmp);
-      renderer.drawSprite(frameSpriteId("CHICKEN", manifest.sprites, timeMs), tmp.x, tmp.y);
+      renderer.drawSprite(frameSpriteId(KIND_SPRITE[slot.k] ?? "CHICKEN", manifest.sprites, timeMs), tmp.x, tmp.y);
+      ctx2d.globalAlpha = 1;
     }
 
-    // Boss with an hp bar.
+    // Boss: a live grid of ASCII segments — destroyed segments are skipped
+    // (Space-Invaders erosion), the weak segment flashes (ROADMAP 4B-6).
     if (target.boss) {
-      camera.toScreen(target.boss.x, target.boss.y, tmp);
-      renderer.drawSprite(frameSpriteId("BOSS", manifest.sprites, timeMs), tmp.x - 20, tmp.y);
+      const boss = target.boss;
+      const { alive, weakIndex } = bossSegments(Math.floor((boss.hp * 1000) / boss.maxHp), boss.segSeed, BAL);
+      const spanW = (BAL.bossSegCols - 1) * 2000;
+      const spanH = (BAL.bossSegRows - 1) * 2000;
+      const flashOn = Math.floor(timeMs / 120) % 2 === 0;
+      for (let i = 0; i < alive.length; i++) {
+        if (!alive[i]) continue;
+        const col = i % BAL.bossSegCols;
+        const row = Math.floor(i / BAL.bossSegCols);
+        camera.toScreen(boss.x + col * 2000 - spanW / 2, boss.y + row * 2000 - spanH / 2, tmp);
+        renderer.drawSprite(i === weakIndex && flashOn ? "BOSS_WEAK" : "BOSS_SEG", tmp.x, tmp.y);
+      }
+      const enraged = boss.kind === "MAIN" && boss.hp * 2 <= boss.maxHp;
       ctx2d.fillStyle = "#550000";
       ctx2d.fillRect(width / 2 - 100, 8, 200, 6);
-      ctx2d.fillStyle = "#FF3333";
-      ctx2d.fillRect(width / 2 - 100, 8, Math.floor(200 * target.boss.hp / target.boss.maxHp), 6);
+      ctx2d.fillStyle = enraged ? "#FF33FF" : "#FF3333";
+      ctx2d.fillRect(width / 2 - 100, 8, Math.floor(200 * boss.hp / boss.maxHp), 6);
+    }
+
+    // Meteors (bonus rounds).
+    for (const m of target.meteors) {
+      camera.toScreen(m.x, m.y, tmp);
+      renderer.drawSprite(frameSpriteId("METEOR", manifest.sprites, timeMs), tmp.x, tmp.y);
     }
 
     // Shots, eggs, drops.
@@ -95,7 +129,9 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
     }
     for (const drop of target.drops) {
       camera.toScreen(drop.x, drop.y, tmp);
-      renderer.drawSprite(drop.kind === "GIFT" ? "GIFT" : drop.kind === "FOOD" ? "FOOD" : "MISSILE_DROP", tmp.x, tmp.y);
+      const sprite = drop.kind === "GIFT" ? "GIFT" : drop.kind === "FOOD" ? "FOOD"
+        : drop.kind === "SHIELD" ? "SHIELD_DROP" : "MISSILE_DROP";
+      renderer.drawSprite(sprite, tmp.x, tmp.y);
     }
 
     // Ships on the fixed row; respawning ships blink gray. x is lerped against the
@@ -107,6 +143,15 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
       camera.toScreen(shipX, BAL.shipYFixed, tmp);
       const respawning = p.respawnUntil > target.tick && Math.floor(timeMs / 150) % 2 === 0;
       renderer.drawSprite(respawning ? "SHIP_RESPAWN" : "SHIP", tmp.x - 15, tmp.y);
+      // Shield: a cyan ring around the ship while active (guns stay hot).
+      if (p.shieldUntil > target.tick) {
+        ctx2d.strokeStyle = "#33CCFF";
+        ctx2d.globalAlpha = 0.4 + 0.3 * (Math.floor(timeMs / 200) % 2);
+        ctx2d.beginPath();
+        ctx2d.arc(tmp.x, tmp.y + 6, 22, 0, Math.PI * 2);
+        ctx2d.stroke();
+        ctx2d.globalAlpha = 1;
+      }
       ctx2d.fillStyle = p.playerId === localPlayerId ? "#33FF33" : "#33FFFF";
       ctx2d.font = '10px "JetBrains Mono"';
       const name = target.seats.find(s => s.playerId === p.playerId)?.username ?? p.playerId;
@@ -118,9 +163,13 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
     ctx2d.fillStyle = "#33FF33";
     ctx2d.font = `${hud(14)}px "JetBrains Mono"`;
     const grace = target.wave.graceUntilTick > 0
-      ? `  ĐỢT MỚI SAU ${Math.max(0, Math.ceil((target.wave.graceUntilTick - target.tick) / manifest.config.tickRateHz))}s`
+      ? `  MÀN MỚI SAU ${Math.max(0, Math.ceil((target.wave.graceUntilTick - target.tick) / manifest.config.tickRateHz))}s`
       : "";
-    ctx2d.fillText(`ĐỢT ${target.wave.index}${target.boss ? " — TRÙM" : ""}${grace}`, 20, hud(14) + 8);
+    const modeTag = target.boss
+      ? (target.boss.kind === "MAIN" ? " — TRÙM CHÍNH" : " — TRÙM NHỎ")
+      : target.wave.mode === "BONUS_METEOR" ? " — THIÊN THẠCH"
+      : target.wave.mode === "BONUS_GIFT" ? " — MƯA QUÀ" : "";
+    ctx2d.fillText(`MÀN ${target.wave.index}/${BAL.campaignLevels}${modeTag}${grace}`, 20, hud(14) + 8);
     if (me) {
       const line2 = hud(14) + hud(11) + 12;
       ctx2d.font = `${hud(11)}px "JetBrains Mono"`;
