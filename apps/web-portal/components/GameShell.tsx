@@ -142,9 +142,9 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     mgr.setChannel(ch, !mgr.getPrefs().channels[ch]);
     setSoundPrefs(mgr.getPrefs());
   };
-  const togglePredict = () => {
+  const toggleClientPref = (key: keyof ClientPrefs) => {
     const s = clientPrefsRef.current; if (!s) return;
-    s.setPredict(!s.getPrefs().predict);
+    s.set(key, !s.getPrefs()[key]);
     setClientPrefs(s.getPrefs());
   };
 
@@ -600,17 +600,23 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
           {clientPrefs && (
             <>
               <div className="border-t border-[#005500] my-1" />
-              <div className="text-[#C0FFC0] font-bold mb-1">ĐIỀU KHIỂN</div>
-              <label className="flex items-center justify-between py-1 cursor-pointer">
-                <span>DỰ ĐOÁN CHUYỂN ĐỘNG (0ms)</span>
-                <input
-                  type="checkbox"
-                  data-testid="pref-predict"
-                  checked={clientPrefs.predict}
-                  onChange={togglePredict}
-                  className="accent-[#33FF33]"
-                />
-              </label>
+              <div className="text-[#C0FFC0] font-bold mb-1">ĐIỀU KHIỂN &amp; TRỢ NĂNG</div>
+              {([
+                ['predict', 'DỰ ĐOÁN CHUYỂN ĐỘNG (0ms)'],
+                ['reduceMotion', 'GIẢM HIỆU ỨNG ĐỘNG'],
+                ['showHitbox', 'HIỆN VÙNG VA CHẠM'],
+              ] as [keyof ClientPrefs, string][]).map(([key, label]) => (
+                <label key={key} className="flex items-center justify-between py-1 cursor-pointer">
+                  <span>{label}</span>
+                  <input
+                    type="checkbox"
+                    data-testid={`pref-${key}`}
+                    checked={clientPrefs[key]}
+                    onChange={() => toggleClientPref(key)}
+                    className="accent-[#33FF33]"
+                  />
+                </label>
+              ))}
             </>
           )}
         </div>

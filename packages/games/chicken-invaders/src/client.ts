@@ -255,6 +255,11 @@ function triggerFlash(color: string, peak: number, dur: number, now: number): vo
   fx.flashColor = color; fx.flashPeak = peak; fx.flashUntil = now + dur; fx.flashDur = dur;
 }
 
+/** Mobile haptics on impactful events (feature-detected; off under reduce-motion). */
+function haptic(pattern: number | number[]): void {
+  if (fx.motion && typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(pattern);
+}
+
 /** Spawn effects from the prev/target diff and advance/cull live particles. Uses the
  *  shared `tmp` scratch — safe here, the render loops below recompute it per entity. */
 function updateEffects(rc: RenderContext<ChickenInvadersStateV3>): void {
@@ -298,14 +303,14 @@ function updateEffects(rc: RenderContext<ChickenInvadersStateV3>): void {
   if (fx.combo > 0 && now - fx.lastKillMs > COMBO_WINDOW_MS) fx.combo = 0;
 
   if (me) {
-    if (fx.lastLives >= 0 && me.lives < fx.lastLives) { triggerShake(9 * scale, 380, now); triggerFlash("#FF3333", 0.45, 260, now); }
+    if (fx.lastLives >= 0 && me.lives < fx.lastLives) { triggerShake(9 * scale, 380, now); triggerFlash("#FF3333", 0.45, 260, now); haptic(140); }
     if (me.fireCooldownUntil > fx.lastFireCd) fx.muzzleUntil = now + 70;
     fx.lastLives = me.lives; fx.lastFireCd = me.fireCooldownUntil;
   }
 
   if (t.boss) {
     const bucket = Math.floor((t.boss.hp * 20) / t.boss.maxHp);
-    if (!prev.boss) { triggerShake(13 * scale, 550, now); triggerFlash(t.boss.kind === "MAIN" ? "#FF33FF" : "#FF6633", 0.5, 500, now); }
+    if (!prev.boss) { triggerShake(13 * scale, 550, now); triggerFlash(t.boss.kind === "MAIN" ? "#FF33FF" : "#FF6633", 0.5, 500, now); haptic([30, 40, 30]); }
     else if (bucket < fx.lastBossBucket) { triggerShake(5 * scale, 180, now); fx.bossFlashUntil = now + 90; }
     fx.lastBossBucket = bucket;
   } else fx.lastBossBucket = 999;
@@ -539,6 +544,16 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
         ctx2d.globalAlpha = 0.75 * ((fx.muzzleUntil - timeMs) / 70);
         ctx2d.fillStyle = "#CFFFCF";
         ctx2d.fillRect(tmp.x - 3 * P, tmp.y - 7 * P, 6 * P, 7 * P);
+        ctx2d.globalAlpha = 1;
+      }
+      // Optional hitbox aid: the ship's vulnerable collision radius (eggs hit here).
+      if (rc.clientPrefs?.showHitbox) {
+        ctx2d.strokeStyle = "#FF3355";
+        ctx2d.globalAlpha = 0.75;
+        ctx2d.lineWidth = Math.max(1, Math.round(P));
+        ctx2d.beginPath();
+        ctx2d.arc(tmp.x, tmp.y, (BAL.shipHitRadiusFixed / 1000) * camera.pixelsPerUnit, 0, Math.PI * 2);
+        ctx2d.stroke();
         ctx2d.globalAlpha = 1;
       }
       // Shield: a cyan ring around the ship while active (guns stay hot).
