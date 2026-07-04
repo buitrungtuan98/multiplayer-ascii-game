@@ -7,7 +7,7 @@ import type {
 import { StatsKeys, normalizeStatsName, periodStamps } from "@ascii-game/shared-types";
 import { ManifestRegistry, Topology, workerWsUrl } from "@ascii-game/game-configs";
 import { createLogger, issueGuestToken } from "@ascii-game/server-runtime";
-import { validateStartLevel } from "./validation";
+import { deriveChallengeSeed, validateChallenge, validateDifficulty, validateStartLevel } from "./validation";
 
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 const PORT = parseInt(process.env.PORT || String(Topology.lobby.port), 10);
@@ -84,6 +84,13 @@ async function getPublicRooms(gameId: string): Promise<RoomMetadata[]> {
 }
 
 function publicRoomView(data: Record<string, string>) {
+  // Surface the challenge kind (4B++ ghost-race) so the game shell can fetch the
+  // day's/week's pace ghost. Parsed defensively from the stored gameOptions JSON.
+  let challenge: "DAILY" | "WEEKLY" | undefined;
+  try {
+    const o = data.gameOptions ? JSON.parse(data.gameOptions) as { challenge?: unknown } : null;
+    if (o && (o.challenge === "DAILY" || o.challenge === "WEEKLY")) challenge = o.challenge;
+  } catch { /* corrupt gameOptions → no challenge */ }
   return {
     id: data.id,
     gameId: data.gameId,
@@ -93,6 +100,7 @@ function publicRoomView(data: Record<string, string>) {
     botCount: parseInt(data.botCount || "0", 10),
     status: data.status,
     visibility: data.visibility,
+    ...(challenge ? { challenge } : {}),
   };
 }
 
@@ -152,17 +160,61 @@ serve<{ gameId: string | null }>({
     if (url.pathname === "/api/leaderboard" && req.method === "GET") {
       const gameId = url.searchParams.get("gameId") || "";
       if (!ManifestRegistry[gameId]) return json({ error: "Invalid gameId" }, req, 400);
+      const stamps = periodStamps(new Date());
+      // Challenge board (4B++): the shared-seed field for today's day / this week.
+      const challenge = url.searchParams.get("challenge");
+      if (challenge) {
+        if (challenge !== "DAILY" && challenge !== "WEEKLY") {
+          return json({ error: "Invalid challenge" }, req, 400);
+        }
+        const stamp = challenge === "DAILY" ? stamps.day : stamps.week;
+        const flat = await redis.zrevrange(StatsKeys.challenge(gameId, challenge, stamp), 0, 9, "WITHSCORES");
+        const entries = [];
+        for (let i = 0; i + 1 < flat.length; i += 2) {
+          entries.push({ name: flat[i], score: parseInt(flat[i + 1], 10) });
+        }
+        return json({ gameId, challenge, stamp, entries }, req);
+      }
       const period = (url.searchParams.get("period") || "day") as LeaderboardPeriod;
       if (period !== "day" && period !== "week" && period !== "month") {
         return json({ error: "Invalid period" }, req, 400);
       }
-      const stamp = periodStamps(new Date())[period];
+      const stamp = stamps[period];
       const flat = await redis.zrevrange(StatsKeys.leaderboard(gameId, period, stamp), 0, 9, "WITHSCORES");
       const entries = [];
       for (let i = 0; i + 1 < flat.length; i += 2) {
         entries.push({ name: flat[i], score: parseInt(flat[i + 1], 10) });
       }
       return json({ gameId, period, stamp, entries }, req);
+    }
+
+    // GET /api/replay?gameId=…&roomId=… — the recorded input log for a finished
+    // room (ROADMAP 4B++). The client re-simulates it to watch the match back.
+    if (url.pathname === "/api/replay" && req.method === "GET") {
+      const gameId = url.searchParams.get("gameId") || "";
+      const roomId = (url.searchParams.get("roomId") || "").toUpperCase();
+      if (!ManifestRegistry[gameId]) return json({ error: "Invalid gameId" }, req, 400);
+      if (!/^[A-Z0-9]{1,8}$/.test(roomId)) return json({ error: "Invalid roomId" }, req, 400);
+      const raw = await redis.get(StatsKeys.replay(gameId, roomId));
+      if (!raw) return json({ error: "Replay not found" }, req, 404);
+      return new Response(raw, { headers: { ...corsHeaders(req), "Content-Type": "application/json" } });
+    }
+
+    // GET /api/challenge-ghost?gameId=…&challenge=DAILY|WEEKLY — the day's/week's
+    // pace-ghost replay (ROADMAP 4B++): the top challenge RUN whose replay is still
+    // live. Walk a few of the best in case the very top's replay has expired/evicted.
+    if (url.pathname === "/api/challenge-ghost" && req.method === "GET") {
+      const gameId = url.searchParams.get("gameId") || "";
+      const challenge = url.searchParams.get("challenge") || "";
+      if (!ManifestRegistry[gameId]) return json({ error: "Invalid gameId" }, req, 400);
+      if (challenge !== "DAILY" && challenge !== "WEEKLY") return json({ error: "Invalid challenge" }, req, 400);
+      const stamp = periodStamps(new Date())[challenge === "DAILY" ? "day" : "week"];
+      const roomIds = await redis.zrevrange(StatsKeys.challengeBest(gameId, challenge, stamp), 0, 4);
+      for (const roomId of roomIds) {
+        const raw = await redis.get(StatsKeys.replay(gameId, roomId));
+        if (raw) return new Response(raw, { headers: { ...corsHeaders(req), "Content-Type": "application/json" } });
+      }
+      return json({ error: "No ghost yet" }, req, 404);
     }
 
     // GET /api/checkpoint?gameId=…&name=… — highest level this player name
@@ -210,14 +262,35 @@ serve<{ gameId: string | null }>({
           if ((payload.bots?.length ?? 0) > 0 && bots.length !== payload.bots!.length) {
             return json({ error: "Unsupported bot configuration" }, req, 400);
           }
-          const unlocked = payload.options?.startLevel !== undefined
-            ? await getUnlockedLevel(payload.gameId, payload.hostName.trim())
-            : 1;
-          const startLevel = validateStartLevel(
-            payload.options, manifest.config.checkpoint?.maxStartLevel, unlocked,
-          );
-          if (!startLevel.ok) return json({ error: startLevel.error }, req, 400);
-          const seed = randomInt(1, 2147483646);
+          const challenge = validateChallenge(payload.options, manifest.config.supportsChallenge);
+          if (!challenge.ok) return json({ error: challenge.error }, req, 400);
+          let seed: number;
+          let gameOptions: GameRoomOptions;
+          if (challenge.challenge !== null) {
+            // Challenge rooms: one seed shared by everyone playing today's/this week's
+            // challenge, plus comparable-run defaults (level 1, NORMAL). Any startLevel/
+            // difficulty in the payload is intentionally ignored so the field is even.
+            seed = deriveChallengeSeed(challenge.challenge, new Date());
+            gameOptions = { challenge: challenge.challenge };
+          } else {
+            const unlocked = payload.options?.startLevel !== undefined
+              ? await getUnlockedLevel(payload.gameId, payload.hostName.trim())
+              : 1;
+            const startLevel = validateStartLevel(
+              payload.options, manifest.config.checkpoint?.maxStartLevel, unlocked,
+            );
+            if (!startLevel.ok) return json({ error: startLevel.error }, req, 400);
+            const difficulty = validateDifficulty(
+              payload.options, manifest.config.supportsDifficulty,
+            );
+            if (!difficulty.ok) return json({ error: difficulty.error }, req, 400);
+            // Merge the accepted options into one JSON field (absent when all default).
+            gameOptions = {
+              ...(startLevel.startLevel !== null ? { startLevel: startLevel.startLevel } : {}),
+              ...(difficulty.difficulty !== null ? { difficulty: difficulty.difficulty } : {}),
+            };
+            seed = randomInt(1, 2147483646);
+          }
           await redis.hset(`room:${roomCode}:metadata`, {
             id: roomCode,
             gameId: payload.gameId,
@@ -231,8 +304,8 @@ serve<{ gameId: string | null }>({
             workerPort: String(workerPort),
             seed: String(seed),
             bots: JSON.stringify(bots),
-            ...(startLevel.startLevel !== null
-              ? { gameOptions: JSON.stringify({ startLevel: startLevel.startLevel }) }
+            ...(Object.keys(gameOptions).length > 0
+              ? { gameOptions: JSON.stringify(gameOptions) }
               : {}),
           });
           await redis.sadd(`rooms:index:${payload.gameId}`, roomCode);

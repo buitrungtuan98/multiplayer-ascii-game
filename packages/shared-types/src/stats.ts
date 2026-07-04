@@ -81,7 +81,19 @@ export const StatsKeys = {
   /** Sorted set, member = display name, ZADD GT keeps each name's best score. */
   leaderboard: (gameId: string, period: LeaderboardPeriod, stamp: string): string =>
     `lb:${gameId}:${period.charAt(0)}:${stamp}`,
+  /** Dedicated seed-challenge board (ROADMAP 4B++): same ZADD-GT semantics as
+   *  `leaderboard`, but scoped to the shared-seed field for a day/week stamp so
+   *  challenge runs rank only against each other. `kind` = 'DAILY' | 'WEEKLY'. */
+  challenge: (gameId: string, kind: string, stamp: string): string =>
+    `cl:${gameId}:${kind.charAt(0).toLowerCase()}:${stamp}`,
+  /** Best challenge RUN pointer (ROADMAP 4B++ ghost-race): ZSET member=roomId
+   *  score=run's top human score, per (game, kind, stamp). The top member's replay
+   *  is the day's/week's pace ghost. Distinct from `challenge` (per-name board). */
+  challengeBest: (gameId: string, kind: string, stamp: string): string =>
+    `clb:${gameId}:${kind.charAt(0).toLowerCase()}:${stamp}`,
   /** Highest campaign level reached by this (normalized) player name. */
   checkpoint: (gameId: string, name: string): string =>
     `cp:${gameId}:${normalizeStatsName(name)}`,
+  /** Persisted replay for a finished room (ROADMAP 4B++), TTL'd like a board. */
+  replay: (gameId: string, roomId: string): string => `rp:${gameId}:${roomId}`,
 };

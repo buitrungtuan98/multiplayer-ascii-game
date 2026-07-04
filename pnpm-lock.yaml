@@ -161,6 +161,9 @@ importers:
       '@ascii-game/game-configs':
         specifier: workspace:*
         version: link:../../packages/game-configs
+      '@ascii-game/game-engine-sdk':
+        specifier: workspace:*
+        version: link:../../packages/game-engine-sdk
       '@ascii-game/game-starcraft-1':
         specifier: workspace:*
         version: link:../../packages/games/starcraft-1

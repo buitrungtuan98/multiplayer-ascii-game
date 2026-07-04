@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import type { PRNG } from "@ascii-game/core-math";
-import { BaseGameEngine, type ServerGameModule } from "@ascii-game/game-engine-sdk";
+import { BaseGameEngine, canonicalSerialize, replayStates, type ServerGameModule } from "@ascii-game/game-engine-sdk";
 import type {
   BaseGameState, BaseInput, GameManifest, RoomInitConfig, Seat,
 } from "@ascii-game/shared-types";
@@ -43,6 +43,17 @@ describe("shared stats contract", () => {
     expect(parseGameOptions("{nope")).toBeUndefined();
     expect(parseGameOptions(undefined)).toBeUndefined();
     expect(parseGameOptions("")).toBeUndefined();
+    // difficulty (4B+): EASY/HARD carried, NORMAL/garbage dropped, combined with startLevel
+    expect(parseGameOptions(JSON.stringify({ difficulty: "HARD" }))).toEqual({ difficulty: "HARD" });
+    expect(parseGameOptions(JSON.stringify({ difficulty: "EASY" }))).toEqual({ difficulty: "EASY" });
+    expect(parseGameOptions(JSON.stringify({ difficulty: "NORMAL" }))).toBeUndefined(); // default
+    expect(parseGameOptions(JSON.stringify({ difficulty: "INSANE" }))).toBeUndefined();
+    expect(parseGameOptions(JSON.stringify({ startLevel: 5, difficulty: "HARD" })))
+      .toEqual({ startLevel: 5, difficulty: "HARD" });
+    // challenge (4B++): DAILY/WEEKLY carried; garbage dropped
+    expect(parseGameOptions(JSON.stringify({ challenge: "DAILY" }))).toEqual({ challenge: "DAILY" });
+    expect(parseGameOptions(JSON.stringify({ challenge: "WEEKLY" }))).toEqual({ challenge: "WEEKLY" });
+    expect(parseGameOptions(JSON.stringify({ challenge: "MONTHLY" }))).toBeUndefined();
   });
 });
 
@@ -59,6 +70,33 @@ describe("MemoryRoomStore stats semantics (mirror of Redis ZADD GT / monotonic S
       expect(board.get("anna")).toBe(900);
       expect(board.size).toBe(1); // case-variants dedupe to one member
     }
+  });
+
+  test("recordResults with a challenge also ranks on the dedicated board (4B++)", async () => {
+    const store = new MemoryRoomStore();
+    const now = new Date("2026-07-04T01:30:00Z");
+    await store.recordResults("g1", [{ name: "Duy", score: 700 }], now, "DAILY");
+    const stamps = periodStamps(now);
+    // The normal period boards still get it...
+    expect(store.boards.get(StatsKeys.leaderboard("g1", "day", stamps.day))!.get("duy")).toBe(700);
+    // ...plus the DAILY challenge board (keyed by the day stamp)...
+    expect(store.boards.get(StatsKeys.challenge("g1", "DAILY", stamps.day))!.get("duy")).toBe(700);
+    // ...but NOT the weekly challenge board.
+    expect(store.boards.get(StatsKeys.challenge("g1", "WEEKLY", stamps.week))).toBeUndefined();
+    // A non-challenge run writes no challenge board at all.
+    await store.recordResults("g1", [{ name: "Lan", score: 400 }], now);
+    expect(store.boards.get(StatsKeys.challenge("g1", "DAILY", stamps.day))!.get("lan")).toBeUndefined();
+  });
+
+  test("saveChallengeBest keeps each room's best score, GT semantics (4B++ ghost)", async () => {
+    const store = new MemoryRoomStore();
+    const stamp = "2026-07-04";
+    await store.saveChallengeBest("g1", "DAILY", stamp, "ROOMA", 500, 172800);
+    await store.saveChallengeBest("g1", "DAILY", stamp, "ROOMA", 300, 172800); // lower → ignored
+    await store.saveChallengeBest("g1", "DAILY", stamp, "ROOMB", 900, 172800);
+    const board = store.challengeBests.get(StatsKeys.challengeBest("g1", "DAILY", stamp))!;
+    expect(board.get("ROOMA")).toBe(500);
+    expect(board.get("ROOMB")).toBe(900); // ROOMB is the top → the ghost
   });
 
   test("saveCheckpoint is monotonic and ignores garbage", async () => {
@@ -109,6 +147,7 @@ function makeStatsModule(): ServerGameModule<StubState, StubInput, Record<string
       tickRateHz: 30, maxPlayers: 4, minPlayersToStart: 1, maxRoomsAllowed: 10,
       balance: {}, seedPolicy: "RANDOM_PER_ROOM", persistence: "EPHEMERAL",
       checkpoint: { maxStartLevel: 100 },
+      supportsReplay: true,
       inputPolicy: { ratePerSecond: 10, burst: 20 },
     },
     docs: { description: "stat stub", controls: [], status: "Implemented" },
@@ -184,5 +223,65 @@ describe("runtime stats threading (ROADMAP 4B-1/4B-2)", () => {
     expect([...day.keys()].some(k => k.startsWith("bot_"))).toBe(false);
     expect(store.checkpoints.get(StatsKeys.checkpoint("statstub", "Chi Mai"))).toBe(45); // 41 + 4
     rt.stop();
+  });
+
+  test("replay records the input log and re-simulates to the identical final state (4B++)", async () => {
+    const store = new MemoryRoomStore();
+    store.metas.set("R1", {
+      gameId: "statstub", seed: 7, hostId: "p1", hostName: "Chi",
+      visibility: "PUBLIC", maxPlayers: 4, bots: [],
+      gameOptions: { startLevel: 41 },
+    });
+    const rt = new GameRuntime(makeStatsModule(), store, log, { autoTick: false });
+    const room = (await rt.getOrCreateRoom("R1"))!;
+    room.join("p1", "Chi", new NullSocket());
+    room.handleFrame("p1", JSON.stringify({ t: "START" }));
+    room.stepRealtime();                                                  // idle tick 0
+    room.stepRealtime();                                                  // idle tick 1
+    room.handleFrame("p1", JSON.stringify({ t: "INPUT", d: { type: "WIN" } }));
+    room.stepRealtime();                                                  // reduce → FINISHED → persistReplay
+    expect(room.state.phase).toBe("FINISHED");
+    const liveFinal = canonicalSerialize(room.state);
+    await new Promise(r => setTimeout(r, 5));
+    rt.stop();
+
+    const recording = store.replays.get(StatsKeys.replay("statstub", "R1"))!;
+    expect(recording).toBeDefined();
+    expect(recording.seed).toBe(7);
+    expect(recording.gameOptions).toEqual({ startLevel: 41 });
+    expect(recording.truncated).toBeUndefined();
+    // Re-simulate from seed + config + the input log alone (no stored per-frame state,
+    // F-32) → the last rendered snapshot must byte-match the live final state.
+    const config: RoomInitConfig<Record<string, number>> = {
+      roomId: "R1", gameId: "statstub", maxPlayers: 4, minPlayersToStart: 1,
+      seed: recording.seed, balance: {}, gameOptions: recording.gameOptions,
+    };
+    const states = replayStates((c) => new StubEngine(c), config, recording.frames);
+    expect(states.length).toBe(3); // three realtime steps recorded
+    expect(canonicalSerialize(states[states.length - 1])).toBe(liveFinal);
+  });
+
+  test("a challenge room's FINISH ranks the run for the ghost-race (4B++)", async () => {
+    const store = new MemoryRoomStore();
+    store.metas.set("R1", {
+      gameId: "statstub", seed: 7, hostId: "p1", hostName: "Chi",
+      visibility: "PUBLIC", maxPlayers: 4, bots: [],
+      gameOptions: { challenge: "DAILY" },
+    });
+    const rt = new GameRuntime(makeStatsModule(), store, log, { autoTick: false });
+    const room = (await rt.getOrCreateRoom("R1"))!;
+    room.join("p1", "Chi", new NullSocket());
+    room.handleFrame("p1", JSON.stringify({ t: "START" }));
+    room.handleFrame("p1", JSON.stringify({ t: "INPUT", d: { type: "WIN" } }));
+    room.stepRealtime(); // reduce → score 700 → FINISHED → recordResults + persistReplay
+    expect(room.state.phase).toBe("FINISHED");
+    await new Promise(r => setTimeout(r, 5));
+    rt.stop();
+
+    const stamps = periodStamps(new Date());
+    const best = store.challengeBests.get(StatsKeys.challengeBest("statstub", "DAILY", stamps.day))!;
+    expect(best).toBeDefined();
+    expect(best.get("R1")).toBe(700);                 // this room ranked with its top score
+    expect(store.replays.has(StatsKeys.replay("statstub", "R1"))).toBe(true); // ghost's replay persisted
   });
 });

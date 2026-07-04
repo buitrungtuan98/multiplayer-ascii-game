@@ -3,6 +3,7 @@ import type { AsciiRenderer } from "@ascii-game/ascii-renderer";
 import type { GameManifest } from "@ascii-game/shared-types";
 import type { Camera } from "./camera";
 import type { MusicTrack, SoundChannel } from "./audio/sound-manager";
+import type { ClientPrefs } from "./prefs/client-prefs";
 
 /** Sound handle the shell injects into RenderContext (ROADMAP 4B-8). Games trigger
  *  SFX by comparing prev/target in renderFrame; the shell owns the SoundManager,
@@ -31,6 +32,22 @@ export interface RenderContext<TState> {
   sound?: SoundHandle;
   /** Register a looping background track (call once). Absent on older shells. */
   music?: (track: MusicTrack) => void;
+  /** Client render/gameplay prefs (prediction now; reduce-motion/colorblind/
+   *  show-hitbox later). Absent on older shells — read with `?.` and default. */
+  clientPrefs?: ClientPrefs;
+  /** Ghost-race pace marker (ROADMAP 4B++): the record run's ship for THIS frame,
+   *  already interpolated to the live tick by the shell. Absent unless the room is a
+   *  daily/weekly challenge with a recorded best. Purely cosmetic — a time-trial-style
+   *  pace ghost (where the record holder was), NOT a same-enemies race. */
+  ghost?: GhostSample;
+}
+
+/** One frame of a ghost's ship: fixed-point x, score, and whether it was alive.
+ *  The shell interpolates x between recorded ticks; the game draws it. */
+export interface GhostSample {
+  x: number;
+  score: number;
+  alive: boolean;
 }
 
 /** Quantized joystick sample delivered to ClientGameModule.mapJoystick. x/y are
@@ -93,5 +110,20 @@ export interface ClientGameModule<TState = any, TInput = any> {
    *  edges. May return several inputs (e.g. MOVE_DIR + SET_AUTOFIRE on engage). */
   mapJoystick?(ev: JoystickEvent, rc: RenderContext<TState>): TInput | TInput[] | null;
   touchControls?: TouchControls;
+  /** Opt in to the shell's responsive, DPR-aware canvas buffer: the shell sizes the
+   *  buffer to the displayed box × devicePixelRatio and rebuilds the camera +
+   *  renderer + sprites on resize/rotation/DPR change. Absent/false ⇒ the legacy
+   *  fixed 800×600 buffer (other games stay byte-identical). */
+  responsiveCanvas?: boolean;
+  /** Field-anchored sprite scale for the live camera (≈ pixelsPerUnit ÷ the game's
+   *  design baseline). Lets the shell re-pre-render glyphs proportional to the
+   *  buffer so entities keep their on-screen size at any resolution. Default ⇒ 1. */
+  spriteScale?(camera: Camera): number;
+  /** Ghost-race opt-in (ROADMAP 4B++): project a re-simulated best run into a compact
+   *  per-realtime-step track for the shell to overlay. The game picks WHICH ship is
+   *  the ghost (e.g. the top-scoring human seat, skipping bots/co-op) and returns its
+   *  {x, score, alive} at each step; the shell interpolates x to the live tick. The
+   *  shell keeps only this compact array and discards the states. Absent ⇒ no ghost. */
+  extractGhostTrack?(states: TState[]): GhostSample[];
   Hud?: ComponentType<{ state: TState; localPlayerId: string; roomId: string }>;
 }

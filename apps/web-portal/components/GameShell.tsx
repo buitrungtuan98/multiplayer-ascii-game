@@ -11,12 +11,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AsciiRenderer } from '@ascii-game/ascii-renderer';
 import {
-  Camera, GameSocket, InterpolationBuffer, loadSprites, SoundManager,
-  SOUND_CHANNELS, type ClientGameModule, type JoystickEvent, type RenderContext,
-  type SoundChannel, type SoundPrefs,
+  Camera, ClientPrefsStore, GameSocket, InterpolationBuffer, loadSprites, SoundManager,
+  SOUND_CHANNELS, type ClientGameModule, type ClientPrefs, type GhostSample, type JoystickEvent,
+  type RenderContext, type SoundChannel, type SoundPrefs,
 } from '@ascii-game/game-client-sdk';
-import type { BotDifficulty, GamePhase, Seat } from '@ascii-game/shared-types';
+import { replayStates } from '@ascii-game/game-engine-sdk';
+import type { BotDifficulty, GamePhase, ReplayRecording, RoomInitConfig, Seat } from '@ascii-game/shared-types';
 import { ClientRegistry } from '../games/registry.client';
+import { ReplayEngineRegistry } from '../games/registry.replay';
 import { VirtualJoystick } from './VirtualJoystick';
 
 function lobbyApiUrl(): string {
@@ -61,6 +63,34 @@ function botsFromRoster(roster: Seat[]): { difficulty: BotDifficulty }[] {
     });
 }
 
+/** Ghost-race (ROADMAP 4B++): resolve the record run's ship for the current live
+ *  frame. Interpolates the ghost's x between the two recorded ticks the live sample
+ *  straddles, reusing the SAME prev/target/tLerp as the live ships, so the ghost
+ *  glides in lockstep instead of leading and stuttering. Returns undefined (no ghost)
+ *  before PLAYING or once the live game outlives the record; the game hides the ship
+ *  itself when `alive` is false but still shows the pace score. */
+function ghostSample(
+  track: GhostSample[] | null,
+  sample: { prev: unknown; target: unknown; tLerp: number },
+): GhostSample | undefined {
+  if (!track || track.length === 0) return undefined;
+  const prev = sample.prev as { tick: number; phase: GamePhase };
+  const target = sample.target as { tick: number; phase: GamePhase };
+  if (target.phase !== 'PLAYING') return undefined;
+  const last = track.length - 1;
+  if (target.tick < 0 || target.tick > last) return undefined; // pre-start or past record end
+  const b = track[target.tick];
+  if (!b) return undefined;
+  const a = track[Math.max(0, Math.min(last, prev.tick))] ?? b;
+  const x = Math.round(a.x + ((b.x - a.x) * sample.tLerp) / 1000);
+  return { x, score: b.score, alive: b.alive };
+}
+
+// Ghost-race (ROADMAP 4B++): don't overlay a pace ghost from a record longer than
+// this — the client re-sim is synchronous, so a ~12k-frame record could hitch the
+// main thread. ~3.3 min of gameplay covers the vast majority of challenge runs.
+const GHOST_RESIM_FRAME_CAP = 6000;
+
 const DPAD: { label: string; keys: string[]; col: number; row: number }[] = [
   { label: '↖', keys: ['w', 'a'], col: 1, row: 1 },
   { label: '↑', keys: ['w'], col: 2, row: 1 },
@@ -90,6 +120,14 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   const lastMoveSendMs = useRef(0);
   const soundRef = useRef<SoundManager | null>(null);
   const soundHandleRef = useRef<{ play: (c: SoundChannel, p: number[], g?: number) => void } | null>(null);
+  // Responsive canvas (ROADMAP 4B+): the flex sizing box we measure, and the
+  // debounce timer for re-pre-rendering sprites at the new camera scale.
+  const sizeBoxRef = useRef<HTMLDivElement>(null);
+  const spriteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clientPrefsRef = useRef<ClientPrefsStore | null>(null);
+  // Ghost-race (ROADMAP 4B++): the day's/week's record run projected to a compact
+  // {x,score,alive} track (one per realtime step), or null when there is no ghost.
+  const ghostTrackRef = useRef<GhostSample[] | null>(null);
 
   const [phase, setPhase] = useState<GamePhase | 'CONNECTING' | 'ERROR'>('CONNECTING');
   const [roster, setRoster] = useState<Seat[]>([]);
@@ -101,10 +139,15 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   const [copied, setCopied] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [soundPrefs, setSoundPrefs] = useState<SoundPrefs | null>(null);
+  const [clientPrefs, setClientPrefs] = useState<ClientPrefs | null>(null);
   // Touch UI shows on coarse-pointer devices (phones/tablets — not touch laptops,
   // which would get a dead joystick) plus a first-touch escalation. Never
   // auto-downgrades mid-game.
   const [touchUi, setTouchUi] = useState(false);
+  // Set on module load: opt into the responsive/DPR canvas (chicken) vs the legacy
+  // fixed 800×600 buffer (the other four games render byte-identically).
+  const [responsive, setResponsive] = useState(false);
+  const [replaySupported, setReplaySupported] = useState(false);
 
   // Sound: one manager per shell, unlocked on the first gesture (autoplay policy).
   useEffect(() => {
@@ -116,6 +159,13 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     return () => { detach(); mgr.dispose(); };
   }, []);
 
+  // Client render/gameplay prefs (prediction toggle; extensible) — one store per shell.
+  useEffect(() => {
+    const store = new ClientPrefsStore();
+    clientPrefsRef.current = store;
+    setClientPrefs(store.getPrefs());
+  }, []);
+
   const toggleMaster = () => {
     const mgr = soundRef.current; if (!mgr) return;
     mgr.setMaster(!mgr.getPrefs().master);
@@ -125,6 +175,11 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     const mgr = soundRef.current; if (!mgr) return;
     mgr.setChannel(ch, !mgr.getPrefs().channels[ch]);
     setSoundPrefs(mgr.getPrefs());
+  };
+  const toggleClientPref = (key: keyof ClientPrefs) => {
+    const s = clientPrefsRef.current; if (!s) return;
+    s.set(key, !s.getPrefs()[key]);
+    setClientPrefs(s.getPrefs());
   };
 
   useEffect(() => {
@@ -143,6 +198,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    let ghostIdle: number | undefined; // pending idle/timeout handle for the ghost load
     (async () => {
       try {
         const creds = await resolveCredentials(roomCode);
@@ -154,6 +210,8 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         moduleRef.current = gameModule;
         playerIdRef.current = creds.playerId;
         setGameId(creds.gameId);
+        setResponsive(!!gameModule.responsiveCanvas);
+        setReplaySupported(!!gameModule.manifest.config.supportsReplay);
 
         const canvas = canvasRef.current!;
         const renderer = new AsciiRenderer(canvas);
@@ -176,6 +234,54 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         socketRef.current = socket;
         socket.connect(creds.wsUrl, roomCode, creds.token);
         setReady(true);
+
+        // Ghost-race (ROADMAP 4B++): if this is a daily/weekly challenge room and the
+        // game projects a ghost, load the record run and re-simulate it into a compact
+        // track. Deferred to idle + best-effort so the ~12k-frame re-sim never blocks
+        // the live connect, first paint, or input; failures leave the game untouched.
+        // Realtime games only: the ghost track is indexed by state.tick, which equals
+        // the step ordinal only when tick increments once per realtime step.
+        if (gameModule.extractGhostTrack && gameModule.manifest.config.tickRateHz > 0) {
+          const loadGhost = async () => {
+            if (cancelled) return;
+            try {
+              const roomRes = await fetch(`${lobbyApiUrl()}/api/rooms/${roomCode}`);
+              if (!roomRes.ok || cancelled) return;
+              const meta = await roomRes.json() as { challenge?: 'DAILY' | 'WEEKLY' };
+              if (meta.challenge !== 'DAILY' && meta.challenge !== 'WEEKLY') return;
+              const ghostRes = await fetch(`${lobbyApiUrl()}/api/challenge-ghost?gameId=${encodeURIComponent(creds.gameId)}&challenge=${meta.challenge}`);
+              if (!ghostRes.ok || cancelled) return; // 404 = no ghost yet → silently skip
+              const rec = await ghostRes.json() as ReplayRecording;
+              // The re-sim is synchronous (one engine.update + snapshot per frame); skip
+              // very long records so a pace ghost can't cost a multi-second main-thread
+              // hitch. The record still ranks on the board — it just isn't overlaid.
+              if (rec.frames.length > GHOST_RESIM_FRAME_CAP) {
+                console.info(`[ghost] record too long to overlay (${rec.frames.length} frames)`);
+                return;
+              }
+              const createEngine = await ReplayEngineRegistry[creds.gameId]?.();
+              if (!createEngine || cancelled) return;
+              const cfg = gameModule.manifest.config;
+              const config: RoomInitConfig<unknown> = {
+                roomId: 'ghost', gameId: creds.gameId,
+                maxPlayers: cfg.maxPlayers, minPlayersToStart: cfg.minPlayersToStart,
+                seed: rec.seed, balance: cfg.balance, mapDimensions: cfg.mapDimensions,
+                gameOptions: rec.gameOptions,
+              };
+              const states = replayStates(createEngine, config, rec.frames);
+              if (cancelled) return;
+              const track = gameModule.extractGhostTrack!(states);
+              if (!cancelled && track.length > 0) ghostTrackRef.current = track;
+            } catch (e) {
+              // Best-effort — never disrupt the live game — but log so a real
+              // re-sim/projection regression isn't indistinguishable from "no ghost yet".
+              console.warn('[ghost] load failed', e);
+            }
+          };
+          ghostIdle = typeof window.requestIdleCallback === 'function'
+            ? window.requestIdleCallback(() => { void loadGhost(); }, { timeout: 2500 })
+            : window.setTimeout(() => { void loadGhost(); }, 400);
+        }
       } catch (e) {
         setError(String(e instanceof Error ? e.message : e));
         setPhase('ERROR');
@@ -184,6 +290,11 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     return () => {
       cancelled = true;
       socketRef.current?.close();
+      ghostTrackRef.current = null; // rebuilt on remount (e.g. rematch)
+      if (ghostIdle !== undefined) {
+        if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(ghostIdle);
+        window.clearTimeout(ghostIdle); // harmless if it was an idle handle
+      }
     };
   }, [roomCode]);
 
@@ -227,26 +338,109 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         cssScale: cssScaleRef.current,
         sound: soundHandleRef.current ?? undefined,
         music: (track) => soundRef.current?.setMusic(track),
+        clientPrefs: clientPrefsRef.current?.getPrefs(),
+        ghost: ghostSample(ghostTrackRef.current, sample),
       });
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
   }, [ready]);
 
-  // Track CSS-scale (buffer px per CSS px) once per resize — passed to modules so
-  // HUD text stays readable on small screens. ResizeObserver, not per-frame rect.
+  // Canvas sizing. Legacy games keep the fixed 800×600 buffer and only track
+  // cssScale (buffer px per CSS px) for HUD readability. Responsive games
+  // (ClientGameModule.responsiveCanvas) instead get a DPR-aware buffer sized to the
+  // sizing box, with the camera + renderer + sprites rebuilt on resize/rotation/DPR
+  // change — filling the screen and staying crisp on HiDPI.
   useEffect(() => {
+    if (!ready) return;
     const canvas = canvasRef.current;
     if (!canvas || typeof ResizeObserver === 'undefined') return;
-    const update = () => {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width > 0) cssScaleRef.current = rect.width / canvas.width;
+    const mod = moduleRef.current;
+
+    if (!mod?.responsiveCanvas) {
+      const update = () => {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width > 0) cssScaleRef.current = rect.width / canvas.width;
+      };
+      update();
+      const ro = new ResizeObserver(update);
+      ro.observe(canvas);
+      return () => ro.disconnect();
+    }
+
+    const box = sizeBoxRef.current;
+    if (!box) return;
+    const MAX_SIDE = 2600; // buffer longest-side cap (memory / fill budget)
+    const md = mod.manifest.config.mapDimensions;
+    const aspect = md && md.y > 0 ? md.x / md.y : 4 / 3;
+
+    const rebuildSprites = () => {
+      const renderer = rendererRef.current, camera = cameraRef.current, m = moduleRef.current;
+      if (!renderer || !camera || !m) return;
+      const cache = renderer.getCache();
+      cache.clear();
+      loadSprites(cache, m.manifest.sprites, m.spriteScale?.(camera) ?? 1);
+      m.setupBackground(renderer, camera);
     };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(canvas);
-    return () => ro.disconnect();
-  }, [ready]);
+
+    const applySize = () => {
+      const renderer = rendererRef.current, m = moduleRef.current;
+      if (!renderer || !m) return;
+      // Measure from the VIEWPORT + this box's top offset — both independent of the
+      // canvas. The canvas is absolutely positioned inside, so measuring the box's
+      // own content size would feed back and oscillate (flex min-content trap).
+      const top = box.getBoundingClientRect().top;
+      const reserve = touchUi ? 96 : 8; // touch: room for the fixed joystick/buttons
+      const boxW = Math.max(2, window.innerWidth - 16) - 6; // 16 = page padding, 6 = border ring
+      const boxH = Math.max(2, window.innerHeight - top - reserve) - 6;
+      if (boxW < 2 || boxH < 2) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // contain-fit the field aspect, then buffer = CSS px × dpr (longest side capped)
+      const cssW = Math.min(boxW, boxH * aspect);
+      const cssH = Math.min(boxH, boxW / aspect);
+      let bufW = Math.round(cssW * dpr);
+      let bufH = Math.round(cssH * dpr);
+      if (bufW > MAX_SIDE || bufH > MAX_SIDE) {
+        const k = MAX_SIDE / Math.max(bufW, bufH);
+        bufW = Math.round(bufW * k);
+        bufH = Math.round(bufH * k);
+      }
+      canvas.style.width = `${Math.round(cssW)}px`;
+      canvas.style.height = `${Math.round(cssH)}px`;
+      cssScaleRef.current = cssW / bufW;
+      if (canvas.width === bufW && canvas.height === bufH) return; // only css changed
+      canvas.width = bufW;
+      canvas.height = bufH;
+      renderer.resize(bufW, bufH);
+      cameraRef.current = m.createCamera(bufW, bufH);
+      backgroundReady.current = true;
+      m.setupBackground(renderer, cameraRef.current);
+      // Re-pre-render glyphs at the new scale (debounced — heavy under resize storms).
+      if (spriteTimer.current) clearTimeout(spriteTimer.current);
+      spriteTimer.current = setTimeout(rebuildSprites, 150);
+    };
+
+    applySize();
+    const ro = new ResizeObserver(applySize);
+    ro.observe(box);
+    // A pure DPR change (monitor move / browser zoom) needn't change the CSS box, so
+    // watch it explicitly and re-subscribe to the new dpp resolution each time.
+    let mq: MediaQueryList | null = null;
+    const onDpr = () => { applySize(); watchDpr(); };
+    const watchDpr = () => {
+      mq?.removeEventListener?.('change', onDpr);
+      mq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      mq.addEventListener?.('change', onDpr);
+    };
+    watchDpr();
+    window.addEventListener('orientationchange', applySize);
+    return () => {
+      ro.disconnect();
+      mq?.removeEventListener?.('change', onDpr);
+      window.removeEventListener('orientationchange', applySize);
+      if (spriteTimer.current) clearTimeout(spriteTimer.current);
+    };
+  }, [ready, responsive, touchUi]);
 
   // Build a RenderContext from the current sample — shared by the render loop and
   // every input path so the CSS-scale coordinate fix lives in one place.
@@ -262,6 +456,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     cssScale: cssScaleRef.current,
     sound: soundHandleRef.current ?? undefined,
     music: (track) => soundRef.current?.setMusic(track),
+    clientPrefs: clientPrefsRef.current?.getPrefs(),
   }), []);
 
   const sendKey = useCallback((key: string, repeat = false) => {
@@ -422,6 +617,27 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     .filter(c => !c.device || c.device === 'all' || c.device === mode);
   const touch = moduleRef.current?.touchControls;
 
+  // Shared canvas element. Responsive games get an explicit-CSS-px size (set
+  // imperatively by applySize) and drop the auto/max-* classes; legacy games keep
+  // the intrinsic-size fit exactly as before.
+  const canvasEl = (
+    <canvas
+      ref={canvasRef}
+      width={800}
+      height={600}
+      data-testid="game-canvas"
+      className={responsive
+        ? "bg-[#050505] cursor-crosshair block touch-none"
+        : "bg-[#050505] cursor-crosshair block touch-none w-auto h-auto max-w-full max-h-[calc(100dvh-6.5rem)]"}
+      onClick={onCanvasClick}
+      onPointerDown={onCanvasPointer('down')}
+      onPointerMove={onCanvasPointer('move')}
+      onPointerUp={onCanvasPointer('up')}
+      onPointerCancel={onCanvasPointer('up')}
+      onContextMenu={(e) => e.preventDefault()}
+    />
+  );
+
   return (
     <div className="min-h-dvh bg-black flex flex-col items-center justify-center p-2 md:p-4 select-none">
       <div className="mb-3 text-[#33FF33] font-mono text-lg md:text-xl text-center flex items-center gap-3" data-testid="phase-banner">
@@ -471,6 +687,28 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
               </label>
             );
           })}
+          {clientPrefs && (
+            <>
+              <div className="border-t border-[#005500] my-1" />
+              <div className="text-[#C0FFC0] font-bold mb-1">ĐIỀU KHIỂN &amp; TRỢ NĂNG</div>
+              {([
+                ['predict', 'DỰ ĐOÁN CHUYỂN ĐỘNG (0ms)'],
+                ['reduceMotion', 'GIẢM HIỆU ỨNG ĐỘNG'],
+                ['showHitbox', 'HIỆN VÙNG VA CHẠM'],
+              ] as [keyof ClientPrefs, string][]).map(([key, label]) => (
+                <label key={key} className="flex items-center justify-between py-1 cursor-pointer">
+                  <span>{label}</span>
+                  <input
+                    type="checkbox"
+                    data-testid={`pref-${key}`}
+                    checked={clientPrefs[key]}
+                    onChange={() => toggleClientPref(key)}
+                    className="accent-[#33FF33]"
+                  />
+                </label>
+              ))}
+            </>
+          )}
         </div>
       )}
 
@@ -516,20 +754,25 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         </div>
       )}
 
-      <div className="border-2 border-[#33FF33] shadow-[0_0_20px_rgba(51,255,51,0.3)] inline-block max-w-full">
-        <canvas
-          ref={canvasRef}
-          width={800}
-          height={600}
-          data-testid="game-canvas"
-          className="bg-[#050505] cursor-crosshair block touch-none w-auto h-auto max-w-full max-h-[calc(100dvh-6.5rem)]"
-          onClick={onCanvasClick}
-          onPointerDown={onCanvasPointer('down')}
-          onPointerMove={onCanvasPointer('move')}
-          onPointerUp={onCanvasPointer('up')}
-          onPointerCancel={onCanvasPointer('up')}
-          onContextMenu={(e) => e.preventDefault()}
-        />
+      {/* ONE structure for both modes — only the classNames differ — so the <canvas>
+          keeps the same tree position and is NEVER remounted when `responsive` flips
+          (a remount would orphan the AsciiRenderer's 2D context on a detached canvas,
+          leaving sprites/background invisible). Non-responsive games collapse both
+          wrappers with `display:contents`, preserving the legacy border→canvas layout.
+          Responsive: flex-1 gives the leftover viewport height (its top offset is what
+          applySize measures); the absolute inner centers the canvas; on touch,
+          `bottom` reserves a band so the fixed joystick/buttons don't overlap. */}
+      <div ref={sizeBoxRef} className={responsive ? 'flex-1 min-h-0 self-stretch relative' : 'contents'}>
+        <div
+          className={responsive
+            ? `absolute inset-0 flex ${touchUi ? 'items-start' : 'items-center'} justify-center overflow-hidden`
+            : 'contents'}
+          style={responsive && touchUi ? { bottom: '6rem' } : undefined}
+        >
+          <div className={`border-2 border-[#33FF33] shadow-[0_0_20px_rgba(51,255,51,0.3)] inline-block${responsive ? '' : ' max-w-full'}`}>
+            {canvasEl}
+          </div>
+        </div>
       </div>
 
       {phase === 'FINISHED' && (
@@ -548,6 +791,15 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
           >
             VỀ SẢNH
           </button>
+          {replaySupported && (
+            <a
+              data-testid="watch-replay"
+              href={`/replay/${roomCode}?gameId=${gameId}`}
+              className="border border-[#33FF33] text-[#33FF33] px-4 py-2 cursor-pointer hover:bg-[#002200]"
+            >
+              ▶ XEM LẠI TRẬN
+            </a>
+          )}
           {error && <span className="text-red-500 text-sm">! {error}</span>}
         </div>
       )}

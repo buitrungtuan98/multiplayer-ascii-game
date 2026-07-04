@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { runGolden } from "@ascii-game/game-engine-sdk";
+import { canonicalSerialize, runGolden } from "@ascii-game/game-engine-sdk";
 import type { RoomInitConfig, SysInput } from "@ascii-game/shared-types";
 import type {
   ChickenInvadersBalance, ChickenInvadersClientInput, ChickenInvadersStateV3,
@@ -365,6 +365,46 @@ describe("campaign engine behavior (ROADMAP 4B-6)", () => {
   });
 });
 
+describe("difficulty presets (ROADMAP 4B+)", () => {
+  const spawn = (difficulty?: "EASY" | "HARD") => {
+    const cfg = difficulty ? { ...CONFIG, gameOptions: { difficulty } } : CONFIG;
+    const engine = new ChickenInvadersEngine(cfg);
+    return engine.update(engine.initialize(), [join("p1"), start], 0);
+  };
+
+  test("starting lives: EASY +1, NORMAL default, HARD -1", () => {
+    expect(spawn("EASY").players[0].lives).toBe(BAL.livesStart + 1);
+    expect(spawn().players[0].lives).toBe(BAL.livesStart);
+    expect(spawn("HARD").players[0].lives).toBe(BAL.livesStart - 1);
+  });
+
+  test("enemy durability scales EASY < NORMAL < HARD (hpScale + grunt hp)", () => {
+    const easy = spawn("EASY").wave;
+    const normal = spawn().wave;
+    const hard = spawn("HARD").wave;
+    expect(normal.hpScalePermille).toBe(1000); // NORMAL is the identity path
+    expect(easy.hpScalePermille).toBeLessThan(1000);
+    expect(hard.hpScalePermille).toBeGreaterThan(1000);
+    const grunt = (w: typeof easy) => w.chickens.find(c => c.k === 0)!.hp;
+    expect(grunt(easy)).toBeLessThan(grunt(normal));
+    expect(grunt(normal)).toBeLessThan(grunt(hard));
+  });
+
+  test("NORMAL serializes byte-for-byte like an unconfigured room (no golden re-pin)", () => {
+    // The golden-safety claim, asserted directly: gameOptions.difficulty === 'NORMAL'
+    // must take the identity path and leak no state field vs. no gameOptions at all.
+    const withNormal = new ChickenInvadersEngine({ ...CONFIG, gameOptions: { difficulty: "NORMAL" } });
+    const plain = new ChickenInvadersEngine(CONFIG);
+    let a = withNormal.update(withNormal.initialize(), [join("p1"), start], 0);
+    let b = plain.update(plain.initialize(), [join("p1"), start], 0);
+    for (let t = 1; t <= 60; t++) {
+      a = withNormal.update(a, [fire("p1"), move("p1", 1)], t);
+      b = plain.update(b, [fire("p1"), move("p1", 1)], t);
+    }
+    expect(canonicalSerialize(a)).toBe(canonicalSerialize(b));
+  });
+});
+
 describe("weapons + overheat (ROADMAP 4B-7)", () => {
   const setAutofire = (p: string, on: boolean): ChickenInvadersClientInput => ({ type: "SET_AUTOFIRE", playerId: p, on });
 
@@ -502,6 +542,27 @@ describe("golden master", () => {
     expect(r.doubleRunOk).toBe(true);
     expect(r.roundTripOk).toBe(true);
     expect(r.hash).toBe(PINNED_HASH);
+  });
+
+  // Difficulty presets (ROADMAP 4B+) are config-resident: the round-trip re-supplies
+  // gameOptions via config, so each preset is independently deterministic and its
+  // behavior is locked here. EASY/HARD MUST differ from NORMAL (the multipliers bite),
+  // and NORMAL keeps the same hash above (proving no re-pin was needed).
+  const PINNED_EASY = 3283756408;
+  const PINNED_HARD = 3026663339;
+  test("difficulty variants are deterministic and diverge from NORMAL", () => {
+    const run = (difficulty: "EASY" | "HARD") =>
+      runGolden((c) => new ChickenInvadersEngine(c), { ...CONFIG, gameOptions: { difficulty } }, script);
+    const easy = run("EASY");
+    const hard = run("HARD");
+    console.log("CHICKEN_GOLDEN_HASH_EASY", easy.hash, "HARD", hard.hash);
+    expect(easy.doubleRunOk && easy.roundTripOk).toBe(true);
+    expect(hard.doubleRunOk && hard.roundTripOk).toBe(true);
+    expect(easy.hash).not.toBe(PINNED_HASH);
+    expect(hard.hash).not.toBe(PINNED_HASH);
+    expect(easy.hash).not.toBe(hard.hash);
+    expect(easy.hash).toBe(PINNED_EASY);
+    expect(hard.hash).toBe(PINNED_HARD);
   });
 
   test("module wiring: schema validates and strips garbage", () => {

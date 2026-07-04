@@ -171,6 +171,15 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
     // Local level-checkpoint capability (4B-4): the lobby offers "start from
     // level N" up to this cap, per player name (RAM checkpoint).
     checkpoint: { maxStartLevel: 100 },
+    // Difficulty-preset capability (4B+): the lobby offers Dễ/Thường/Khó; the
+    // engine reads gameOptions.difficulty (NORMAL = the reference tuning).
+    supportsDifficulty: true,
+    // Seed-challenge capability (4B++): the lobby offers daily/weekly challenges
+    // (shared server-derived seed) and a dedicated challenge leaderboard.
+    supportsChallenge: true,
+    // Replay capability (4B++): rooms record their input log and persist a replay
+    // on FINISH, watchable by re-simulating the deterministic engine.
+    supportsReplay: true,
   },
   docs: {
     description:
@@ -205,6 +214,7 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
   sprites: {
     SHIP: { text: "/-A-\\", color: "#33FFFF" },
     SHIP_RESPAWN: { text: "/-A-\\", color: "#555555" },
+    SHIP_GHOST: { text: "/-A-\\", color: "#AA88FF" }, // ghost-race pace marker (4B++)
     // Enemy kinds — all ASCII aliens (GRUNT/SWARM/TANK/DIVER/SHOOTER/PHANTOM).
     CHICKEN: { text: "/oo\\\n\\--/", color: "#66FF66", frames: ["/oo\\\n\\--/", "\\oo/\n/--\\"] }, // GRUNT alien
     SWARM: { text: ".oo.", color: "#AAFF33", frames: [".oo.", "'oo'"] },

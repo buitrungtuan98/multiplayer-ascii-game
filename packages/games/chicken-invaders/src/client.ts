@@ -1,14 +1,15 @@
 import type { AsciiRenderer } from "@ascii-game/ascii-renderer";
-import { LerpMath, Vector2 } from "@ascii-game/core-math";
+import { LerpMath, PRNG, Vector2 } from "@ascii-game/core-math";
 import {
-  Camera, frameSpriteId, type ClientGameModule, type JoystickEvent, type RenderContext,
+  Camera, frameSpriteId, type ClientGameModule, type GhostSample, type JoystickEvent, type RenderContext,
 } from "@ascii-game/game-client-sdk";
 import type {
-  ChickenInvadersClientInput, ChickenInvadersStateV3,
+  ChickenInvadersClientInput, ChickenInvadersStateV3, ChickenPlayer,
 } from "@ascii-game/shared-types/games/chicken-invaders";
 import { chickenPos } from "./engine";
 import { bossSegments } from "./campaign";
 import { manifest } from "./manifest";
+import { advancePredicted } from "./predict";
 
 type Input = ChickenInvadersClientInput;
 
@@ -106,12 +107,274 @@ function chordDir(): -1 | 0 | 1 {
   return ((held.right ? 1 : 0) - (held.left ? 1 : 0)) as -1 | 0 | 1;
 }
 
-/** Emit MOVE_DIR only when the resolved direction actually changes. */
+// --- Client-side prediction (ROADMAP 4B+) ---------------------------------------
+// The local ship is advanced against the wall clock from the player's own intent so
+// input feels 0-latency, then reconciled toward the authoritative x on each server
+// STATE. CLIENT-ONLY; the engine is untouched. `intent` mirrors the SAME edges we
+// already send (below), so prediction integrates the exact intent the engine will.
+const TICK_MS = 1000 / manifest.config.tickRateHz;
+const CORRECT_PMILLE = 400;  // fold 40% of residual error toward the server each STATE
+const DEADBAND_FIXED = 1500; // < 1.5 cells of lead tolerated (no idle jitter/creep)
+const SNAP_FIXED = 8000;     // >= 8 cells divergence => hard snap (respawn/teleport/desync)
+const STALE_MS = 200;        // a frame gap past this (tab hidden) => snap on next STATE
+
+const intent = { heldDir: 0 as -1 | 0 | 1, moveTargetX: -1 };
+const pred = {
+  id: "", x: 0, initialized: false, active: false,
+  lastFrameMs: 0, lastTargetRef: null as ChickenInvadersStateV3 | null, stale: false,
+};
+
+/** Emit MOVE_DIR only when the resolved direction actually changes; always keep the
+ *  local intent mirror current (keyboard overrides any pointer target, like the engine). */
 function dirInputOnChange(): Input | null {
   const dir = chordDir();
+  intent.heldDir = dir;
+  intent.moveTargetX = -1;
   if (dir === lastDir) return null;
   lastDir = dir;
   return { type: "MOVE_DIR", playerId: "", dir };
+}
+
+/** Per-frame: advance the local ship's predicted x and reconcile it toward the newest
+ *  authoritative x. Reads out at the ship-render loop for the local player only. */
+function updateLocalPrediction(rc: RenderContext<ChickenInvadersStateV3>): void {
+  const on = rc.clientPrefs?.predict ?? true;
+  const me = rc.target.players.find(p => p.playerId === rc.localPlayerId);
+
+  // Reset on identity change (new room / rematch) — mirrors the sound-memory guard.
+  if (pred.id !== rc.localPlayerId) {
+    pred.id = rc.localPlayerId;
+    pred.initialized = false; pred.active = false; pred.stale = false;
+    pred.lastTargetRef = null; pred.lastFrameMs = rc.timeMs;
+    intent.heldDir = 0; intent.moveTargetX = -1;
+    return;
+  }
+  // Disabled / dead / spectating => don't predict (render falls back to interpolation).
+  if (!on || !me || me.lives <= 0) {
+    pred.active = false; pred.initialized = false;
+    pred.lastFrameMs = rc.timeMs; pred.lastTargetRef = rc.target;
+    return;
+  }
+
+  const dtMs = rc.timeMs - pred.lastFrameMs;
+  pred.lastFrameMs = rc.timeMs;
+  if (dtMs > STALE_MS) pred.stale = true; // rAF paused (tab hidden) — resync on next STATE
+  const dtTicks = Math.max(0, Math.min(dtMs, STALE_MS)) / TICK_MS;
+
+  // A fresh STATE is a new object reference (InterpolationBuffer.push assigns it).
+  if (rc.target !== pred.lastTargetRef) {
+    pred.lastTargetRef = rc.target;
+    const serverX = me.x; // newest authoritative truth (not the interpolated read)
+    const respawning = me.respawnUntil > rc.target.tick;
+    const err = serverX - pred.x;
+    if (!pred.initialized || pred.stale || respawning || Math.abs(err) >= SNAP_FIXED) {
+      pred.x = serverX; // hard snap
+      pred.initialized = true;
+      pred.stale = false;
+    } else if (Math.abs(err) > DEADBAND_FIXED) {
+      pred.x = LerpMath.lerpFixed(pred.x, serverX, CORRECT_PMILLE); // smooth correction
+    }
+    // else: inside the deadband — leave pred.x (no creep, no jitter)
+  }
+
+  pred.x = advancePredicted(pred.x, intent.heldDir, intent.moveTargetX, dtTicks, BAL.shipSpeedFixed, MAP.x);
+  pred.active = true;
+}
+
+// --- Client-side juice / game-feel (ROADMAP 4B+) --------------------------------
+// Immediate-mode effects derived from the prev/target diff + the rAF clock. They
+// write NOTHING to game state, so they cannot desync lockstep and cannot move the
+// golden hash. eslint bans Math.sin/cos/random even here, so radial spread uses a
+// hardcoded 16-entry unit-vector table + the core-math PRNG (both integer/lint-safe;
+// cosmetic, so client-local RNG divergence between players is irrelevant).
+const DIRS16: [number, number][] = [
+  [1, 0], [0.924, 0.383], [0.707, 0.707], [0.383, 0.924],
+  [0, 1], [-0.383, 0.924], [-0.707, 0.707], [-0.924, 0.383],
+  [-1, 0], [-0.924, -0.383], [-0.707, -0.707], [-0.383, -0.924],
+  [0, -1], [0.383, -0.924], [0.707, -0.707], [0.924, -0.383],
+];
+const KIND_COLOR = ["#66FF66", "#AAFF33", "#FF8833", "#33FFAA", "#FF5599", "#AA88FF"];
+const PART_GLYPHS = ["*", "+", ".", "x"];
+const PART_CAP = 320;
+const FLOAT_CAP = 24;
+const COMBO_WINDOW_MS = 1600;
+
+interface FxParticle { on: boolean; x: number; y: number; vx: number; vy: number; born: number; ttl: number; g: string; color: string; size: number; }
+interface FxFloat { on: boolean; x: number; y: number; vy: number; born: number; ttl: number; text: string; color: string; size: number; }
+
+const parts: FxParticle[] = Array.from({ length: PART_CAP }, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, born: 0, ttl: 0, g: "*", color: "#fff", size: 12 }));
+let partHead = 0;
+const flts: FxFloat[] = Array.from({ length: FLOAT_CAP }, () => ({ on: false, x: 0, y: 0, vy: 0, born: 0, ttl: 0, text: "", color: "#fff", size: 12 }));
+let floatHead = 0;
+
+const fx = {
+  id: "", waveIndex: -1, lastMs: 0, motion: true, prng: null as PRNG | null,
+  shakeAmp: 0, shakeUntil: 0, shakeDur: 1,
+  flashColor: "#FF3333", flashPeak: 0, flashUntil: 0, flashDur: 1,
+  bossFlashUntil: 0,
+  combo: 0, lastKillMs: 0,
+  lastLives: -1, lastBossBucket: 999, lastFireCd: 0, muzzleUntil: 0,
+  enemyHp: new Map<number, number>(),
+};
+
+const rnd = (a: number, b: number): number => (fx.prng ? fx.prng.rangeFixed(a, b) : (a + b) >> 1);
+
+function clearEffects(): void {
+  for (const p of parts) p.on = false;
+  for (const f of flts) f.on = false;
+  fx.shakeUntil = 0; fx.flashUntil = 0; fx.bossFlashUntil = 0; fx.combo = 0; fx.muzzleUntil = 0;
+  fx.enemyHp.clear();
+}
+
+function spawnExplosion(sx: number, sy: number, color: string, now: number, scale: number): void {
+  const n = 8 + rnd(0, 4);
+  for (let i = 0; i < n; i++) {
+    const d = DIRS16[(i * 2 + rnd(0, 1)) % 16];
+    const sp = (0.03 + rnd(0, 60) / 1000) * scale; // px per ms
+    const p = parts[partHead]; partHead = (partHead + 1) % PART_CAP;
+    p.on = true; p.x = sx; p.y = sy; p.vx = d[0] * sp; p.vy = d[1] * sp;
+    p.born = now; p.ttl = 300 + rnd(0, 350); p.g = PART_GLYPHS[rnd(0, PART_GLYPHS.length - 1)];
+    p.color = color; p.size = (10 + rnd(0, 6)) * scale;
+  }
+}
+
+function spawnFloat(sx: number, sy: number, text: string, color: string, now: number, size: number): void {
+  const f = flts[floatHead]; floatHead = (floatHead + 1) % FLOAT_CAP;
+  f.on = true; f.x = sx + rnd(-6, 6); f.y = sy; f.vy = -0.03; f.born = now; f.ttl = 900; f.text = text; f.color = color; f.size = size;
+}
+
+function triggerShake(amp: number, dur: number, now: number): void {
+  if (!fx.motion) return;
+  if (amp >= fx.shakeAmp || now >= fx.shakeUntil) fx.shakeAmp = amp;
+  fx.shakeUntil = Math.max(fx.shakeUntil, now + dur);
+  fx.shakeDur = dur;
+}
+
+function triggerFlash(color: string, peak: number, dur: number, now: number): void {
+  if (!fx.motion) return;
+  fx.flashColor = color; fx.flashPeak = peak; fx.flashUntil = now + dur; fx.flashDur = dur;
+}
+
+/** Mobile haptics on impactful events (feature-detected; off under reduce-motion). */
+function haptic(pattern: number | number[]): void {
+  if (fx.motion && typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(pattern);
+}
+
+/** Spawn effects from the prev/target diff and advance/cull live particles. Uses the
+ *  shared `tmp` scratch — safe here, the render loops below recompute it per entity. */
+function updateEffects(rc: RenderContext<ChickenInvadersStateV3>): void {
+  const t = rc.target, prev = rc.prev, now = rc.timeMs;
+  if (!fx.prng) fx.prng = new PRNG((Math.floor(performance.now()) & 0x7fffffff) | 1);
+  fx.motion = rc.clientPrefs?.reduceMotion ? false : true;
+  const me = t.players.find(p => p.playerId === rc.localPlayerId);
+  const scale = rc.camera.pixelsPerUnit / 12;
+
+  // Reset on room change or wave advance (a fresh formation would otherwise read as
+  // dozens of simultaneous deaths).
+  if (fx.id !== rc.localPlayerId || fx.waveIndex !== t.wave.index) {
+    fx.id = rc.localPlayerId; fx.waveIndex = t.wave.index;
+    clearEffects();
+    fx.lastMs = now; fx.lastLives = me?.lives ?? -1; fx.lastFireCd = me?.fireCooldownUntil ?? 0;
+    fx.lastBossBucket = t.boss ? Math.floor((t.boss.hp * 20) / t.boss.maxHp) : 999;
+    return;
+  }
+  const dt = Math.min(now - fx.lastMs, 100); fx.lastMs = now;
+
+  if (fx.motion && prev.wave.index === t.wave.index) {
+    const cur = new Set<number>(); for (const c of t.wave.chickens) cur.add(c.id);
+    let kills = 0;
+    for (const s of prev.wave.chickens) {
+      if (cur.has(s.id)) continue;
+      const pos = chickenPos(s, prev.wave, BAL, MAP);
+      rc.camera.toScreen(pos.x, pos.y, tmp);
+      spawnExplosion(tmp.x, tmp.y, KIND_COLOR[s.k] ?? "#66FF66", now, scale);
+      spawnFloat(tmp.x, tmp.y, `+${BAL.enemyKinds[s.k]?.score ?? BAL.scoreTable.chicken}`, "#FFEE66", now, Math.round(12 * scale));
+      kills++;
+    }
+    const curM = new Set<number>(); for (const m of t.meteors) curM.add(m.id);
+    for (const m of prev.meteors) {
+      if (curM.has(m.id)) continue;
+      rc.camera.toScreen(m.x, m.y, tmp);
+      spawnExplosion(tmp.x, tmp.y, "#BBBBBB", now, scale);
+      kills++;
+    }
+    if (kills > 0) { fx.combo = (now - fx.lastKillMs < COMBO_WINDOW_MS ? fx.combo : 0) + kills; fx.lastKillMs = now; }
+  }
+  if (fx.combo > 0 && now - fx.lastKillMs > COMBO_WINDOW_MS) fx.combo = 0;
+
+  if (me) {
+    if (fx.lastLives >= 0 && me.lives < fx.lastLives) { triggerShake(9 * scale, 380, now); triggerFlash("#FF3333", 0.45, 260, now); haptic(140); }
+    if (me.fireCooldownUntil > fx.lastFireCd) fx.muzzleUntil = now + 70;
+    fx.lastLives = me.lives; fx.lastFireCd = me.fireCooldownUntil;
+  }
+
+  if (t.boss) {
+    const bucket = Math.floor((t.boss.hp * 20) / t.boss.maxHp);
+    if (!prev.boss) { triggerShake(13 * scale, 550, now); triggerFlash(t.boss.kind === "MAIN" ? "#FF33FF" : "#FF6633", 0.5, 500, now); haptic([30, 40, 30]); }
+    else if (bucket < fx.lastBossBucket) { triggerShake(5 * scale, 180, now); fx.bossFlashUntil = now + 90; }
+    fx.lastBossBucket = bucket;
+  } else fx.lastBossBucket = 999;
+
+  for (const p of parts) {
+    if (!p.on) continue;
+    if (now - p.born >= p.ttl) { p.on = false; continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 0.00004 * dt;
+  }
+  for (const f of flts) {
+    if (!f.on) continue;
+    if (now - f.born >= f.ttl) { f.on = false; continue; }
+    f.y += f.vy * dt;
+  }
+}
+
+/** Apply the current screen-shake as a ctx transform around the world layer (the
+ *  shared 2D context means one translate shifts sprites AND raw draws together).
+ *  Returns true if a matching endShake() must restore. */
+function beginShake(rc: RenderContext<ChickenInvadersStateV3>): boolean {
+  const now = rc.timeMs;
+  if (!fx.motion || now >= fx.shakeUntil) return false;
+  const amp = fx.shakeAmp * ((fx.shakeUntil - now) / fx.shakeDur);
+  rc.ctx2d.save();
+  rc.ctx2d.translate(Math.round((rnd(-1000, 1000) / 1000) * amp), Math.round((rnd(-1000, 1000) / 1000) * amp));
+  return true;
+}
+
+/** ASCII explosion particles (drawn inside the shake transform, over the world). */
+function drawParticles(rc: RenderContext<ChickenInvadersStateV3>): void {
+  const ctx = rc.ctx2d, now = rc.timeMs;
+  ctx.textBaseline = "top";
+  for (const p of parts) {
+    if (!p.on) continue;
+    ctx.globalAlpha = Math.max(0, 1 - (now - p.born) / p.ttl);
+    ctx.fillStyle = p.color;
+    ctx.font = `${Math.max(6, Math.round(p.size))}px "JetBrains Mono"`;
+    ctx.fillText(p.g, p.x, p.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** Full-screen hit/boss flash tint (screen space, over the world, under the HUD). */
+function drawFlash(rc: RenderContext<ChickenInvadersStateV3>): void {
+  const ctx = rc.ctx2d, now = rc.timeMs;
+  if (!fx.motion || now >= fx.flashUntil) return;
+  ctx.globalAlpha = fx.flashPeak * ((fx.flashUntil - now) / fx.flashDur);
+  ctx.fillStyle = fx.flashColor;
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.globalAlpha = 1;
+}
+
+/** Floating score numbers (screen space, on top of everything). */
+function drawFloats(rc: RenderContext<ChickenInvadersStateV3>): void {
+  const ctx = rc.ctx2d, now = rc.timeMs;
+  ctx.textBaseline = "top";
+  for (const f of flts) {
+    if (!f.on) continue;
+    ctx.globalAlpha = Math.max(0, 1 - (now - f.born) / f.ttl);
+    ctx.fillStyle = f.color;
+    ctx.font = `bold ${Math.max(8, Math.round(f.size))}px "JetBrains Mono"`;
+    ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
 }
 
 /** True while the local player is alive and able to act (spectators send nothing). */
@@ -129,10 +392,55 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
     buttons: [{ label: "TÊN LỬA", key: "m" }],
   },
 
+  // Responsive/DPR canvas (ROADMAP 4B+): the shell sizes the buffer to the display
+  // box × devicePixelRatio and rebuilds camera+renderer+sprites on resize/rotation.
+  // spriteScale re-pre-renders glyphs proportional to the camera so entities keep a
+  // sensible on-screen size at any resolution (12 = the px/cell design baseline);
+  // every field-anchored offset in renderFrame multiplies by P = pixelsPerUnit/12 so
+  // it tracks the sprite size. CLIENT-ONLY — the deterministic engine is untouched.
+  responsiveCanvas: true,
+  spriteScale(camera: Camera): number {
+    return camera.pixelsPerUnit / 12;
+  },
+
+  // Ghost-race pace marker (ROADMAP 4B++): project a re-simulated best run to the
+  // top-scoring HUMAN seat's per-step {x, score, alive}. Skips bot/co-op seats so the
+  // drawn ship matches the ranked score, resolves ONE stable id from the final frame
+  // (a co-op teammate's mid-run SYS_LEAVE reshuffles players[], so index-0 would jump),
+  // and marks a step hidden when that ship is dead or absent. Cosmetic only.
+  extractGhostTrack(states: ChickenInvadersStateV3[]): GhostSample[] {
+    if (states.length === 0) return [];
+    const last = states[states.length - 1];
+    const humanIds = new Set(last.seats.filter(s => s.kind === "HUMAN").map(s => s.playerId));
+    let ghostId = "";
+    let best = -1;
+    for (const p of last.players) {
+      if (humanIds.has(p.playerId) && p.score > best) { best = p.score; ghostId = p.playerId; }
+    }
+    if (!ghostId) return []; // no human in the recording → no ghost
+    // Carry the last-known x/score across steps where the ghost is absent from
+    // players[] (a mid-run SYS_LEAVE, or the frames before a mid-game joiner exists),
+    // seeded from the first appearance — so the hidden ship never streaks in from x=0
+    // and the pace score never flickers to 0.
+    const raw = states.map(s => s.players.find((p: ChickenPlayer) => p.playerId === ghostId));
+    const firstSeen = raw.find(Boolean);
+    let carry = { x: firstSeen?.x ?? 0, score: firstSeen?.score ?? 0 };
+    return raw.map(g => {
+      if (g) carry = { x: g.x, score: g.score };
+      return { x: carry.x, score: carry.score, alive: !!g && g.lives > 0 };
+    });
+  },
+
   createCamera(canvasWidth: number, canvasHeight: number): Camera {
-    // 80×50 map: fit by height, center horizontally.
-    const scale = canvasHeight / (MAP.y / 1000);
-    return new Camera("TOPDOWN", (canvasWidth - scale * (MAP.x / 1000)) / 2, 0, scale);
+    // 80×50 map: contain-fit (whole field visible — it was clipped ~80px/side under
+    // the old fit-by-height at 800×600), centered on both axes so letterbox is even.
+    const scale = Math.min(canvasWidth / (MAP.x / 1000), canvasHeight / (MAP.y / 1000));
+    return new Camera(
+      "TOPDOWN",
+      (canvasWidth - scale * (MAP.x / 1000)) / 2,
+      (canvasHeight - scale * (MAP.y / 1000)) / 2,
+      scale,
+    );
   },
 
   setupBackground(renderer: AsciiRenderer, _camera: Camera): void {
@@ -142,13 +450,23 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
   renderFrame(rc: RenderContext<ChickenInvadersStateV3>): void {
     const { renderer, ctx2d, target, camera, timeMs, localPlayerId } = rc;
     const width = ctx2d.canvas.width;
+    // Field-anchored scale: sprites are re-pre-rendered at this factor by the shell,
+    // so ship/shield/name offsets (tuned for the 12 px/cell design baseline) multiply
+    // by it to stay aligned with the glyphs at any resolution.
+    const P = camera.pixelsPerUnit / 12;
 
     // Register the background-music loop once, then emit SFX for state changes.
     if (!snd.musicSet && rc.music) { rc.music(MUSIC); snd.musicSet = true; }
     playSounds(rc);
-    // Keep on-screen text ≥ its CSS size even when the canvas is scaled down on a
-    // phone (cssScale ≈ 0.49 on a 390 px viewport); clamp so desktop stays sane.
-    const hud = (css: number) => Math.min(26, Math.round(css / (rc.cssScale ?? 1)));
+    updateLocalPrediction(rc);
+    updateEffects(rc);
+    // On-screen text keeps a constant CSS size across DPR: bufferPx = cssPx / cssScale
+    // (cssScale = CSS px per buffer px = 1/dpr on the responsive canvas).
+    const hud = (css: number) => Math.max(1, Math.round(css / (rc.cssScale ?? 1)));
+
+    // World layer (enemies…ships + particles) is drawn inside the shake transform;
+    // the HUD below stays put. One translate shifts sprites and raw draws together.
+    const shaking = beginShake(rc);
 
     // Enemies (derived positions — same pure function the engine uses). Each kind
     // has its own ASCII sprite; phantoms fade out on their hidden phase.
@@ -178,10 +496,22 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
         renderer.drawSprite(i === weakIndex && flashOn ? "BOSS_WEAK" : "BOSS_SEG", tmp.x, tmp.y);
       }
       const enraged = boss.kind === "MAIN" && boss.hp * 2 <= boss.maxHp;
+      const barW = Math.round(width * 0.28), barX = Math.round((width - barW) / 2);
+      const barY = Math.round(8 * P), barH = Math.max(3, Math.round(6 * P));
       ctx2d.fillStyle = "#550000";
-      ctx2d.fillRect(width / 2 - 100, 8, 200, 6);
+      ctx2d.fillRect(barX, barY, barW, barH);
       ctx2d.fillStyle = enraged ? "#FF33FF" : "#FF3333";
-      ctx2d.fillRect(width / 2 - 100, 8, Math.floor(200 * boss.hp / boss.maxHp), 6);
+      ctx2d.fillRect(barX, barY, Math.floor(barW * boss.hp / boss.maxHp), barH);
+      // Brief white flash over the body on each 5% HP bucket lost.
+      if (fx.bossFlashUntil > timeMs) {
+        camera.toScreen(boss.x - spanW / 2 - 1500, boss.y - spanH / 2 - 1500, tmp);
+        const bx = tmp.x, by = tmp.y;
+        camera.toScreen(boss.x + spanW / 2 + 1500, boss.y + spanH / 2 + 1500, tmp);
+        ctx2d.globalAlpha = 0.35 * ((fx.bossFlashUntil - timeMs) / 90);
+        ctx2d.fillStyle = "#FFFFFF";
+        ctx2d.fillRect(bx, by, tmp.x - bx, tmp.y - by);
+        ctx2d.globalAlpha = 1;
+      }
     }
 
     // Meteors (bonus rounds).
@@ -228,24 +558,66 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
     for (const p of target.players) {
       if (p.lives <= 0) continue;
       const prevP = rc.prev.players.find(q => q.playerId === p.playerId);
-      const shipX = prevP ? LerpMath.lerpFixed(prevP.x, p.x, rc.tLerp) : p.x;
+      // Local ship uses the predicted x (0-latency, reconciled); remote ships keep
+      // the standard interpolation between snapshots.
+      const local = p.playerId === localPlayerId && pred.active && pred.initialized;
+      const shipX = local
+        ? pred.x
+        : prevP ? LerpMath.lerpFixed(prevP.x, p.x, rc.tLerp) : p.x;
       camera.toScreen(shipX, BAL.shipYFixed, tmp);
       const respawning = p.respawnUntil > target.tick && Math.floor(timeMs / 150) % 2 === 0;
-      renderer.drawSprite(respawning ? "SHIP_RESPAWN" : "SHIP", tmp.x - 15, tmp.y);
+      renderer.drawSprite(respawning ? "SHIP_RESPAWN" : "SHIP", tmp.x - 15 * P, tmp.y);
+      // Muzzle flash on the local ship's nose the frame it fires.
+      if (p.playerId === localPlayerId && fx.muzzleUntil > timeMs && !respawning) {
+        ctx2d.globalAlpha = 0.75 * ((fx.muzzleUntil - timeMs) / 70);
+        ctx2d.fillStyle = "#CFFFCF";
+        ctx2d.fillRect(tmp.x - 3 * P, tmp.y - 7 * P, 6 * P, 7 * P);
+        ctx2d.globalAlpha = 1;
+      }
+      // Optional hitbox aid: the ship's vulnerable collision radius (eggs hit here).
+      if (rc.clientPrefs?.showHitbox) {
+        ctx2d.strokeStyle = "#FF3355";
+        ctx2d.globalAlpha = 0.75;
+        ctx2d.lineWidth = Math.max(1, Math.round(P));
+        ctx2d.beginPath();
+        ctx2d.arc(tmp.x, tmp.y, (BAL.shipHitRadiusFixed / 1000) * camera.pixelsPerUnit, 0, Math.PI * 2);
+        ctx2d.stroke();
+        ctx2d.globalAlpha = 1;
+      }
       // Shield: a cyan ring around the ship while active (guns stay hot).
       if (p.shieldUntil > target.tick) {
         ctx2d.strokeStyle = "#33CCFF";
         ctx2d.globalAlpha = 0.4 + 0.3 * (Math.floor(timeMs / 200) % 2);
+        ctx2d.lineWidth = Math.max(1, Math.round(P));
         ctx2d.beginPath();
-        ctx2d.arc(tmp.x, tmp.y + 6, 22, 0, Math.PI * 2);
+        ctx2d.arc(tmp.x, tmp.y + 6 * P, 22 * P, 0, Math.PI * 2);
         ctx2d.stroke();
         ctx2d.globalAlpha = 1;
       }
       ctx2d.fillStyle = p.playerId === localPlayerId ? "#33FF33" : "#33FFFF";
-      ctx2d.font = '10px "JetBrains Mono"';
+      ctx2d.font = `${hud(10)}px "JetBrains Mono"`;
       const name = target.seats.find(s => s.playerId === p.playerId)?.username ?? p.playerId;
-      ctx2d.fillText(name.substring(0, 12), tmp.x - 15, tmp.y + 24);
+      ctx2d.fillText(name.substring(0, 12), tmp.x - 15 * P, tmp.y + 24 * P);
     }
+
+    // Ghost-race pace marker (ROADMAP 4B++): the day's/week's record ship, drawn
+    // translucent purple at its shell-interpolated x. A time-trial-style pacer (where
+    // the record holder was), not a same-enemies race — purely cosmetic overlay.
+    if (rc.ghost && rc.ghost.alive) {
+      camera.toScreen(rc.ghost.x, BAL.shipYFixed, tmp);
+      ctx2d.globalAlpha = 0.4;
+      renderer.drawSprite("SHIP_GHOST", tmp.x - 15 * P, tmp.y);
+      ctx2d.globalAlpha = 1;
+      ctx2d.fillStyle = "#AA88FF";
+      ctx2d.font = `${hud(9)}px "JetBrains Mono"`;
+      ctx2d.fillText("KỶ LỤC", tmp.x - 13 * P, tmp.y - 10 * P);
+    }
+
+    // Explosion particles ride inside the shake, then restore before the HUD; the
+    // full-screen hit/boss flash tints the world underneath the HUD.
+    drawParticles(rc);
+    if (shaking) ctx2d.restore();
+    drawFlash(rc);
 
     // HUD.
     const me = target.players.find(p => p.playerId === localPlayerId);
@@ -268,6 +640,16 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
         `ĐIỂM ${me.score}  MẠNG ${"♥".repeat(Math.max(0, me.lives))}  ${me.weaponType} C${me.weaponLevel}  TÊN LỬA ${me.missiles}${shield}`,
         20, line2,
       );
+      // Ghost-race pace readout (4B++): the record's score at this moment, top-right,
+      // green ▲ when you're ahead, purple ▼ when behind. Shown whenever a ghost exists.
+      if (rc.ghost) {
+        const ahead = me.score >= rc.ghost.score;
+        ctx2d.font = `${hud(11)}px "JetBrains Mono"`;
+        ctx2d.fillStyle = ahead ? "#33FF33" : "#AA88FF";
+        ctx2d.textAlign = "right";
+        ctx2d.fillText(`KỶ LỤC ${rc.ghost.score} ${ahead ? "▲" : "▼"}`, ctx2d.canvas.width - 20, hud(14) + 8);
+        ctx2d.textAlign = "left";
+      }
       // Overheat gauge (green→yellow→red; flashes while locked). Inert until 4B-7.
       const locked = me.overheatUntil > target.tick;
       const heat = Math.max(0, Math.min(1000, me.heat)) / 1000;
@@ -281,6 +663,12 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
       ctx2d.fillStyle = "#00AA00";
       ctx2d.font = `${hud(9)}px "JetBrains Mono"`;
       ctx2d.fillText(locked ? "QUÁ NHIỆT!" : "NHIỆT", barX + barW + 6, barY + 6);
+      // Combo / style meter (cosmetic — the authoritative score is server-side).
+      if (fx.combo >= 2) {
+        ctx2d.fillStyle = fx.combo >= 8 ? "#FF66FF" : fx.combo >= 4 ? "#FF9933" : "#FFEE66";
+        ctx2d.font = `bold ${hud(16)}px "JetBrains Mono"`;
+        ctx2d.fillText(`COMBO x${fx.combo}`, 20, barY + hud(16) + 8);
+      }
     }
 
     // Banners (outcome-aware: campaign VICTORY vs shared DEFEAT).
@@ -298,6 +686,9 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
       ctx2d.font = `${hud(16)}px "JetBrains Mono"`;
       ctx2d.fillText("MẤT TÀU — ĐANG XEM TRẬN", width / 2 - hud(16) * 7, 70);
     }
+
+    // Floating score numbers on top of everything (screen space, don't shake).
+    drawFloats(rc);
   },
 
   // Legacy click path is retired once mapPointerEvent exists; kept as a no-op for
@@ -343,6 +734,7 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
     const cell = Math.round(x / 1000);
     if (cell === lastMoveToCell) return null;
     lastMoveToCell = cell;
+    intent.moveTargetX = cell * 1000; // mirror MOVE_TO for prediction (heldDir still wins)
     return { type: "MOVE_TO", playerId: "", x: cell * 1000 };
   },
 
@@ -351,8 +743,13 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
   mapJoystick(ev: JoystickEvent, rc: RenderContext<ChickenInvadersStateV3>): Input | Input[] | null {
     if (!localAlive(rc)) return null;
     const dir = (ev.x > 0 ? 1 : ev.x < 0 ? -1 : 0) as -1 | 0 | 1;
+    intent.moveTargetX = -1; // joystick is held-dir movement (mirror engine intake)
+    if (ev.phase === "end") {
+      intent.heldDir = 0;
+      return [{ type: "MOVE_DIR", playerId: "", dir: 0 }, { type: "SET_AUTOFIRE", playerId: "", on: false }];
+    }
+    intent.heldDir = dir;
     if (ev.phase === "start") return [{ type: "MOVE_DIR", playerId: "", dir }, { type: "SET_AUTOFIRE", playerId: "", on: true }];
-    if (ev.phase === "end") return [{ type: "MOVE_DIR", playerId: "", dir: 0 }, { type: "SET_AUTOFIRE", playerId: "", on: false }];
     return { type: "MOVE_DIR", playerId: "", dir };
   },
 };

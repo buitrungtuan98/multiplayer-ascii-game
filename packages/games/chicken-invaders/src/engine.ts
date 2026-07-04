@@ -1,6 +1,6 @@
 import type { PRNG } from "@ascii-game/core-math";
 import { BaseGameEngine, type ServerGameModule } from "@ascii-game/game-engine-sdk";
-import type { BaseGameState, PlayerMetadata, RoomInitConfig, Seat } from "@ascii-game/shared-types";
+import type { BaseGameState, GameDifficulty, PlayerMetadata, RoomInitConfig, Seat } from "@ascii-game/shared-types";
 import type {
   ChickenInvadersBalance, ChickenInvadersClientInput, ChickenInvadersStateV3,
   ChickenPlayer, ChickenSlot, ChickenWave,
@@ -103,12 +103,36 @@ export function chickenPos(
   return pos;
 }
 
+/** Difficulty preset = a small set of integer/permille multipliers (ROADMAP 4B+).
+ *  NORMAL is the reference tuning: every knob is an identity operation
+ *  (mulPermille(x, 1000) === x, livesDelta 0), so a NORMAL room reproduces the
+ *  original code path byte-for-byte and the golden master needs no re-pin. Only
+ *  EASY/HARD deviate. Difficulty is config-resident (like startLevel/balance): the
+ *  server reconstructs it from Redis gameOptions and the golden round-trip re-supplies
+ *  it via config, so reduce stays a pure function of (state, inputs, config). */
+export interface DifficultyProfile {
+  enemyHpPermille: number;          // × enemy durability (folded into wave.hpScalePermille)
+  eggRatePermille: number;          // × formation egg fire chance (higher ⇒ more eggs)
+  bossFireCooldownPermille: number; // × boss reload (lower ⇒ fires faster)
+  livesDelta: number;               // + starting lives (clamped to [1, livesMax])
+}
+
+export const DIFFICULTY: Record<GameDifficulty, DifficultyProfile> = {
+  EASY:   { enemyHpPermille: 650,  eggRatePermille: 600,  bossFireCooldownPermille: 1400, livesDelta: 1 },
+  NORMAL: { enemyHpPermille: 1000, eggRatePermille: 1000, bossFireCooldownPermille: 1000, livesDelta: 0 },
+  HARD:   { enemyHpPermille: 1450, eggRatePermille: 1450, bossFireCooldownPermille: 700,  livesDelta: -1 },
+};
+
 export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance> {
   private get balance(): Balance {
     return this.config.balance;
   }
   private get map(): { x: number; y: number } {
     return this.config.mapDimensions ?? { x: 80000, y: 50000 };
+  }
+  /** Config-resident difficulty knobs (NORMAL when unset ⇒ identity path). */
+  private get diff(): DifficultyProfile {
+    return DIFFICULTY[this.config.gameOptions?.difficulty ?? "NORMAL"];
   }
 
   protected initState(_rng: PRNG): Omit<State, keyof BaseGameState> {
@@ -134,7 +158,8 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     state.players.push({
       playerId: seat.playerId,
       x: Math.floor(this.map.x / 2) + (seat.seatId - 1) * 5000,
-      lives: this.balance.livesStart,
+      // Difficulty adjusts starting lives (NORMAL delta 0 ⇒ balance.livesStart).
+      lives: Math.max(1, Math.min(this.balance.livesMax, this.balance.livesStart + this.diff.livesDelta)),
       score: 0,
       weaponType: "BLASTER",
       weaponLevel: 1,
@@ -276,7 +301,10 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     const fall = eggFallSpeed(state.wave.index, bal);
     for (const slot of state.wave.chickens) {
       if (slot.k === KIND.PHANTOM && !this.phantomVisible(state.wave, tick)) continue;
-      if (rng.rangeFixed(0, 999_999) >= eggRateMicro(state.wave.index, slot.k, bal)) continue;
+      // The roll is drawn first (RNG order fixed), then compared to the difficulty-
+      // scaled fire rate. NORMAL ⇒ ×1000 (identity); HARD lays more eggs, EASY fewer.
+      const rate = mulPermille(eggRateMicro(state.wave.index, slot.k, bal), this.diff.eggRatePermille);
+      if (rng.rangeFixed(0, 999_999) >= rate) continue;
       const pos = chickenPos(slot, state.wave, bal, map);
       const egg: State["eggs"][number] = { id: state.nextEntityId++, x: pos.x, y: pos.y };
       const kind = bal.enemyKinds[slot.k];
@@ -313,6 +341,12 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
   /** Boss stepping: scaled sweep, segmented body (weak point moves with hp),
    *  explicit-cooldown fire. MAIN below 50% hp switches to a spread pattern and
    *  sweeps/fires faster (enrage is DERIVED from hp — never a stored flag). */
+  /** Boss reload ticks scaled by the difficulty cooldown multiplier
+   *  (NORMAL ⇒ ×1000, identical to the raw campaign cooldown). */
+  private bossReload(baseTicks: number, level: number): number {
+    return mulPermille(bossCooldown(level, baseTicks, this.balance), this.diff.bossFireCooldownPermille);
+  }
+
   private stepBoss(state: State, tick: number, rng: PRNG): void {
     const bal = this.balance;
     const map = this.map;
@@ -330,7 +364,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
       const egg: State["eggs"][number] = { id: state.nextEntityId++, x: fromX, y: boss.y };
       egg.vx = this.aimVx(state, fromX, boss.y, eggFallSpeed(state.wave.index, bal), bal.bossAimedVxMaxFixed);
       state.eggs.push(egg);
-      boss.nextFireTick = tick + bossCooldown(state.wave.index, bal.miniBossFireBaseTicks, bal);
+      boss.nextFireTick = tick + this.bossReload(bal.miniBossFireBaseTicks, state.wave.index);
       return;
     }
     // MAIN
@@ -340,7 +374,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
         state.eggs.push({ id: state.nextEntityId++, x: fromX, y: boss.y, vx: i * bal.mainBossSpreadVxStepFixed });
       }
       const cd = Math.max(bal.minEnemyFireCooldownTicks,
-        mulPermille(bossCooldown(state.wave.index, bal.mainBossFireBaseTicks, bal), bal.mainBossEnrageCooldownPermille));
+        mulPermille(this.bossReload(bal.mainBossFireBaseTicks, state.wave.index), bal.mainBossEnrageCooldownPermille));
       boss.nextFireTick = tick + cd;
     } else {
       const egg: State["eggs"][number] = { id: state.nextEntityId++, x: fromX, y: boss.y };
@@ -351,7 +385,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
         boss.nextFireTick = tick + bal.mainBossBurstGapTicks;
       } else {
         boss.burstLeft = bal.mainBossBurstSize;
-        boss.nextFireTick = tick + bossCooldown(state.wave.index, bal.mainBossFireBaseTicks, bal);
+        boss.nextFireTick = tick + this.bossReload(bal.mainBossFireBaseTicks, state.wave.index);
       }
     }
     void rng;
@@ -762,7 +796,13 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     const bal = this.balance;
     const mode = levelMode(index, bal);
     const speed = speedMult(index, bal);
-    const coop = 1000 + bal.coopHpPerExtraPlayerPermille * Math.max(0, this.aliveCount(state) - 1);
+    // Co-op HP scale, then folded with the difficulty durability multiplier — one
+    // permille stamped into wave.hpScalePermille that scales grunts, kinds, escorts
+    // and bosses alike (all derived from gruntHp). NORMAL ⇒ ×1000 (identity).
+    const coop = mulPermille(
+      1000 + bal.coopHpPerExtraPlayerPermille * Math.max(0, this.aliveCount(state) - 1),
+      this.diff.enemyHpPermille,
+    );
     state.wave = {
       index, mode,
       patternId: rng.rangeFixed(0, 2),
