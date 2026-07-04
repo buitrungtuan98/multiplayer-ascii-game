@@ -8,14 +8,15 @@
 // touch controls (declared per game via ClientGameModule.touchControls), and a
 // responsive canvas with pointer-coordinate scaling.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AsciiRenderer } from '@ascii-game/ascii-renderer';
 import {
   Camera, GameSocket, InterpolationBuffer, loadSprites,
-  type ClientGameModule,
+  type ClientGameModule, type JoystickEvent, type RenderContext,
 } from '@ascii-game/game-client-sdk';
 import type { BotDifficulty, GamePhase, Seat } from '@ascii-game/shared-types';
 import { ClientRegistry } from '../games/registry.client';
+import { VirtualJoystick } from './VirtualJoystick';
 
 function lobbyApiUrl(): string {
   if (process.env.NEXT_PUBLIC_LOBBY_API_URL) return process.env.NEXT_PUBLIC_LOBBY_API_URL;
@@ -83,6 +84,9 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   const playerIdRef = useRef<string>('');
   const backgroundReady = useRef(false);
   const holdTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const heldKeys = useRef<Set<string>>(new Set());
+  const cssScaleRef = useRef(1);
+  const lastMoveSendMs = useRef(0);
 
   const [phase, setPhase] = useState<GamePhase | 'CONNECTING' | 'ERROR'>('CONNECTING');
   const [roster, setRoster] = useState<Seat[]>([]);
@@ -92,11 +96,23 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   const [gameId, setGameId] = useState('');
   const [showControls, setShowControls] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [isTouch, setIsTouch] = useState(false);
+  // Touch UI shows on coarse-pointer devices (phones/tablets — not touch laptops,
+  // which would get a dead joystick) plus a first-touch escalation. Never
+  // auto-downgrades mid-game.
+  const [touchUi, setTouchUi] = useState(false);
 
   useEffect(() => {
-    setIsTouch(typeof window !== 'undefined'
-      && ('ontouchstart' in window || navigator.maxTouchPoints > 0));
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(pointer: coarse)');
+    setTouchUi(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => { if (e.matches) setTouchUi(true); };
+    mq.addEventListener('change', onChange);
+    const onFirstTouch = (e: PointerEvent) => { if (e.pointerType === 'touch') setTouchUi(true); };
+    window.addEventListener('pointerdown', onFirstTouch, { once: true });
+    return () => {
+      mq.removeEventListener('change', onChange);
+      window.removeEventListener('pointerdown', onFirstTouch);
+    };
   }, []);
 
   useEffect(() => {
@@ -182,71 +198,155 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         camera,
         timeMs,
         selection: selectionRef.current,
+        cssScale: cssScaleRef.current,
       });
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
   }, [ready]);
 
-  const sendKey = (key: string) => {
+  // Track CSS-scale (buffer px per CSS px) once per resize — passed to modules so
+  // HUD text stays readable on small screens. ResizeObserver, not per-frame rect.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0) cssScaleRef.current = rect.width / canvas.width;
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, [ready]);
+
+  // Build a RenderContext from the current sample — shared by the render loop and
+  // every input path so the CSS-scale coordinate fix lives in one place.
+  const makeRc = useCallback((
+    sample: { prev: never; target: never; tLerp: number },
+    timeMs: number,
+  ): RenderContext<never> => ({
+    renderer: rendererRef.current!,
+    ctx2d: canvasRef.current!.getContext('2d')!,
+    prev: sample.prev, target: sample.target, tLerp: sample.tLerp,
+    localPlayerId: playerIdRef.current,
+    camera: cameraRef.current!, timeMs, selection: selectionRef.current,
+    cssScale: cssScaleRef.current,
+  }), []);
+
+  const sendKey = useCallback((key: string, repeat = false) => {
     const gameModule = moduleRef.current;
     const sample = bufferRef.current?.sample();
     if (!gameModule || !sample) return;
-    const input = gameModule.mapKey({ key, repeat: false }, {
-      renderer: rendererRef.current!,
-      ctx2d: canvasRef.current!.getContext('2d')!,
-      prev: sample.prev, target: sample.target, tLerp: sample.tLerp,
-      localPlayerId: playerIdRef.current,
-      camera: cameraRef.current!, timeMs: performance.now(), selection: selectionRef.current,
-    });
+    const input = gameModule.mapKey({ key, repeat }, makeRc(sample, performance.now()));
+    if (input) socketRef.current?.sendInput(input);
+  }, [makeRc]);
+
+  const sendKeyUp = useCallback((key: string) => {
+    const gameModule = moduleRef.current;
+    const sample = bufferRef.current?.sample();
+    if (!gameModule?.mapKeyUp || !sample) return;
+    const input = gameModule.mapKeyUp({ key }, makeRc(sample, performance.now()));
+    if (input) socketRef.current?.sendInput(input);
+  }, [makeRc]);
+
+  // Keyboard. Modules that expose mapKeyUp opt into held-state semantics: OS
+  // auto-repeat is suppressed and keyups are forwarded. Legacy modules ignore
+  // both and behave exactly as before.
+  useEffect(() => {
+    if (!ready) return;
+    const heldAware = !!moduleRef.current?.mapKeyUp;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '?') { setShowControls(s => !s); return; }
+      if (heldAware && e.repeat) return; // engine holds the direction; drop OS repeat
+      heldKeys.current.add(e.key);
+      sendKey(e.key, e.repeat);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      heldKeys.current.delete(e.key);
+      sendKeyUp(e.key);
+    };
+    // Stuck-key safety: tabbing/minimizing away must release everything so the
+    // ship never drifts or auto-fires unattended.
+    const releaseAll = () => {
+      for (const key of Array.from(heldKeys.current)) { heldKeys.current.delete(key); sendKeyUp(key); }
+    };
+    const onVisibility = () => { if (document.hidden) releaseAll(); };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', releaseAll);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [ready, sendKey, sendKeyUp]);
+
+  // Map client px → canvas buffer px (the canvas is CSS-scaled/responsive).
+  const toCanvasXY = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left) * (canvas.width / rect.width),
+      y: (clientY - rect.top) * (canvas.height / rect.height),
+    };
+  };
+
+  // Legacy click path (modules WITHOUT mapPointerEvent, e.g. zombie/aoe).
+  const onCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const gameModule = moduleRef.current;
+    if (gameModule?.mapPointerEvent) return; // handled by the pointer-event path
+    const sample = bufferRef.current?.sample();
+    const xy = toCanvasXY(e.clientX, e.clientY);
+    if (!gameModule || !sample || !xy) return;
+    const input = gameModule.mapPointer({ x: xy.x, y: xy.y, button: e.button }, makeRc(sample, performance.now()));
     if (input) socketRef.current?.sendInput(input);
   };
 
-  // Keyboard input through the module's mapper.
-  useEffect(() => {
-    if (!ready) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === '?') {
-        setShowControls(s => !s);
-        return;
-      }
-      sendKey(e.key);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready]);
-
-  const onCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  // Pointer-stream path (modules WITH mapPointerEvent, e.g. chicken): down/move/up
+  // with the context menu suppressed and 'move' throttled to ≤20 Hz (modules
+  // dedupe semantically on top of that).
+  const onCanvasPointer = (kind: 'down' | 'move' | 'up') => (e: React.PointerEvent<HTMLCanvasElement>) => {
     const gameModule = moduleRef.current;
+    if (!gameModule?.mapPointerEvent) return;
+    if (kind === 'move') {
+      const now = performance.now();
+      if (now - lastMoveSendMs.current < 50) return;
+      lastMoveSendMs.current = now;
+    }
     const sample = bufferRef.current?.sample();
-    if (!gameModule || !sample || !canvasRef.current) return;
-    const rect = canvasRef.current.getBoundingClientRect();
-    // The canvas is CSS-scaled (responsive): map client px → canvas buffer px.
-    const scaleX = canvasRef.current.width / rect.width;
-    const scaleY = canvasRef.current.height / rect.height;
-    const input = gameModule.mapPointer(
-      {
-        x: (e.clientX - rect.left) * scaleX,
-        y: (e.clientY - rect.top) * scaleY,
-        button: e.button,
-      },
-      {
-        renderer: rendererRef.current!,
-        ctx2d: canvasRef.current.getContext('2d')!,
-        prev: sample.prev, target: sample.target, tLerp: sample.tLerp,
-        localPlayerId: playerIdRef.current,
-        camera: cameraRef.current!, timeMs: performance.now(), selection: selectionRef.current,
-      },
+    const xy = toCanvasXY(e.clientX, e.clientY);
+    if (!sample || !xy) return;
+    const input = gameModule.mapPointerEvent(
+      { kind, x: xy.x, y: xy.y, button: e.button, pointerType: e.pointerType },
+      makeRc(sample, performance.now()),
     );
     if (input) socketRef.current?.sendInput(input);
   };
 
-  // Virtual d-pad: hold-to-repeat (realtime MOVE inputs are per-event steps).
-  const holdStart = (keys: string[]) => {
+  const emitInputs = (out: unknown) => {
+    if (!out) return;
+    const list = Array.isArray(out) ? out : [out];
+    for (const input of list) if (input) socketRef.current?.sendInput(input);
+  };
+
+  const onJoystick = useCallback((ev: JoystickEvent) => {
+    const gameModule = moduleRef.current;
+    const sample = bufferRef.current?.sample();
+    if (!gameModule?.mapJoystick || !sample) return;
+    emitInputs(gameModule.mapJoystick(ev, makeRc(sample, performance.now())));
+  }, [makeRc]);
+
+  // Action buttons: one key per tap by default; hold-to-repeat only when the
+  // module declares holdRepeatMs (the pre-4B unconditional 10 Hz overran the
+  // input budget). d-pad buttons always repeat (legacy behavior).
+  const holdStart = (keys: string[], repeatMs?: number) => {
     holdStop();
-    keys.forEach(sendKey);
-    holdTimer.current = setInterval(() => keys.forEach(sendKey), 100);
+    keys.forEach(k => sendKey(k));
+    if (repeatMs) holdTimer.current = setInterval(() => keys.forEach(k => sendKey(k)), repeatMs);
   };
   const holdStop = () => {
     if (holdTimer.current) {
@@ -287,11 +387,13 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   };
 
   const isHost = playerIdRef.current === hostId;
-  const controls = moduleRef.current?.manifest.docs.controls ?? [];
+  const mode = touchUi ? 'touch' : 'desktop';
+  const controls = (moduleRef.current?.manifest.docs.controls ?? [])
+    .filter(c => !c.device || c.device === 'all' || c.device === mode);
   const touch = moduleRef.current?.touchControls;
 
   return (
-    <div className="min-h-screen bg-black flex flex-col items-center justify-center p-2 md:p-4">
+    <div className="min-h-dvh bg-black flex flex-col items-center justify-center p-2 md:p-4 select-none">
       <div className="mb-3 text-[#33FF33] font-mono text-lg md:text-xl text-center flex items-center gap-3" data-testid="phase-banner">
         <span>
           {phase === 'CONNECTING' && 'ĐANG KẾT NỐI...'}
@@ -351,14 +453,19 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         </div>
       )}
 
-      <div className="border-2 border-[#33FF33] shadow-[0_0_20px_rgba(51,255,51,0.3)] w-full max-w-[800px]">
+      <div className="border-2 border-[#33FF33] shadow-[0_0_20px_rgba(51,255,51,0.3)] inline-block max-w-full">
         <canvas
           ref={canvasRef}
           width={800}
           height={600}
           data-testid="game-canvas"
-          className="bg-[#050505] cursor-crosshair w-full h-auto block touch-none"
+          className="bg-[#050505] cursor-crosshair block touch-none w-auto h-auto max-w-full max-h-[calc(100dvh-6.5rem)]"
           onClick={onCanvasClick}
+          onPointerDown={onCanvasPointer('down')}
+          onPointerMove={onCanvasPointer('move')}
+          onPointerUp={onCanvasPointer('up')}
+          onPointerCancel={onCanvasPointer('up')}
+          onContextMenu={(e) => e.preventDefault()}
         />
       </div>
 
@@ -382,16 +489,24 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         </div>
       )}
 
-      {isTouch && phase === 'PLAYING' && touch && (
-        <div className="mt-4 w-full max-w-[800px] flex justify-between items-end select-none" data-testid="touch-controls">
-          {touch.dpad ? (
-            <div className="grid grid-cols-3 grid-rows-3 gap-1">
+      {touchUi && phase === 'PLAYING' && touch && (
+        <div data-testid="touch-controls">
+          {/* Analog joystick (ROADMAP 4B-4), fixed to a viewport thumb corner. */}
+          {touch.joystick && (
+            <VirtualJoystick mode={touch.joystick.mode} side={touch.joystick.side} onChange={onJoystick} />
+          )}
+          {/* Legacy 8-way d-pad (zombie): fixed bottom-left, hold-to-repeat keys. */}
+          {touch.dpad && (
+            <div
+              className="fixed grid grid-cols-3 grid-rows-3 gap-1 z-30"
+              style={{ left: 16, bottom: 'max(16px, env(safe-area-inset-bottom))' }}
+            >
               {DPAD.map(btn => (
                 <button
                   key={btn.label}
                   style={{ gridColumn: btn.col, gridRow: btn.row }}
-                  className="w-14 h-14 border border-[#33FF33] text-[#33FF33] text-xl active:bg-[#002200]"
-                  onPointerDown={(e) => { e.preventDefault(); holdStart(btn.keys); }}
+                  className="w-14 h-14 border border-[#33FF33] text-[#33FF33] text-xl bg-[rgba(0,20,0,0.35)] active:bg-[#002200]"
+                  onPointerDown={(e) => { e.preventDefault(); holdStart(btn.keys, 100); }}
                   onPointerUp={holdStop}
                   onPointerLeave={holdStop}
                   onPointerCancel={holdStop}
@@ -401,13 +516,18 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
                 </button>
               ))}
             </div>
-          ) : <div />}
-          <div className="flex gap-2">
+          )}
+          {/* Action buttons: fixed bottom-right thumb column. */}
+          <div
+            className="fixed flex flex-col-reverse gap-2 z-30"
+            style={{ right: 16, bottom: 'max(16px, env(safe-area-inset-bottom))' }}
+          >
             {(touch.buttons ?? []).map(btn => (
               <button
                 key={btn.key}
-                className="min-w-[64px] h-14 border-2 border-[#33FF33] text-[#33FF33] font-bold px-3 active:bg-[#002200]"
-                onPointerDown={(e) => { e.preventDefault(); holdStart([btn.key]); }}
+                data-testid={`touch-btn-${btn.key === ' ' ? 'space' : btn.key}`}
+                className="min-w-[72px] h-16 border-2 border-[#33FF33] text-[#33FF33] font-bold px-3 bg-[rgba(0,20,0,0.35)] active:bg-[#002200]"
+                onPointerDown={(e) => { e.preventDefault(); holdStart([btn.key], btn.holdRepeatMs); }}
                 onPointerUp={holdStop}
                 onPointerLeave={holdStop}
                 onPointerCancel={holdStop}

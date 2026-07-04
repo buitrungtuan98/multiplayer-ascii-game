@@ -87,6 +87,9 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
     // Held-state inputs send ~2–4 frames per gesture, but gesture storms (rapid
     // dir flicks + MOVE_TO + missile taps) need headroom over the 5/s default.
     inputPolicy: { ratePerSecond: 10, burst: 20 },
+    // Local level-checkpoint capability (4B-4): the lobby offers "start from
+    // level N" up to this cap, per player name (RAM checkpoint).
+    checkpoint: { maxStartLevel: 100 },
   },
   docs: {
     description:
@@ -94,9 +97,13 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
       + "SWAY/WHEEL/DIVE patterns, eggs rain down, drops upgrade your gun, and a boss "
       + "arrives every 5th wave. Endless co-op waves — shared defeat, score is the goal.",
     controls: [
-      { input: "A/D hoặc ←/→", action: "Di chuyển tàu" },
-      { input: "Space (hoặc click/chạm)", action: "Bắn" },
-      { input: "M", action: "Phóng tên lửa (quét sạch trứng, nổ toàn màn hình)" },
+      { input: "A/D hoặc ←/→ (giữ phím)", action: "Di chuyển tàu", device: "desktop" },
+      { input: "Di chuột trên màn chơi", action: "Tàu bay theo con trỏ", device: "desktop" },
+      { input: "Giữ chuột trái / Space", action: "Bắn liên tục", device: "desktop" },
+      { input: "Chuột phải / M", action: "Phóng tên lửa (quét sạch trứng, nổ toàn màn hình)", device: "desktop" },
+      { input: "Cần điều khiển (góc trái)", action: "Di chuyển — tự động bắn khi đang chạm", device: "touch" },
+      { input: "Kéo ngón tay trên màn chơi", action: "Tàu bay theo ngón tay", device: "touch" },
+      { input: "Nút TÊN LỬA (góc phải)", action: "Phóng tên lửa", device: "touch" },
     ],
     status: "Implemented",
   },

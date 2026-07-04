@@ -1,7 +1,7 @@
 import type { AsciiRenderer } from "@ascii-game/ascii-renderer";
-import { Vector2 } from "@ascii-game/core-math";
+import { LerpMath, Vector2 } from "@ascii-game/core-math";
 import {
-  Camera, frameSpriteId, type ClientGameModule, type RenderContext,
+  Camera, frameSpriteId, type ClientGameModule, type JoystickEvent, type RenderContext,
 } from "@ascii-game/game-client-sdk";
 import type {
   ChickenInvadersClientInput, ChickenInvadersStateV3,
@@ -9,15 +9,45 @@ import type {
 import { chickenPos } from "./engine";
 import { manifest } from "./manifest";
 
+type Input = ChickenInvadersClientInput;
+
 const tmp = new Vector2();
 const MAP = manifest.config.mapDimensions!;
 const BAL = manifest.config.balance;
 
-export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, ChickenInvadersClientInput> = {
+// Module-closure input state (single local player per client). Keyboard chord: the
+// held direction is right − left, so pressing D while A is held gives +1, and
+// releasing D returns to −1 without a spurious 0. The pointer path dedupes by
+// map cell so a resting mouse/finger sends nothing.
+const held = { left: false, right: false };
+let lastDir: -1 | 0 | 1 = 0;
+let lastMoveToCell = -1;
+
+function chordDir(): -1 | 0 | 1 {
+  return ((held.right ? 1 : 0) - (held.left ? 1 : 0)) as -1 | 0 | 1;
+}
+
+/** Emit MOVE_DIR only when the resolved direction actually changes. */
+function dirInputOnChange(): Input | null {
+  const dir = chordDir();
+  if (dir === lastDir) return null;
+  lastDir = dir;
+  return { type: "MOVE_DIR", playerId: "", dir };
+}
+
+/** True while the local player is alive and able to act (spectators send nothing). */
+function localAlive(rc: RenderContext<ChickenInvadersStateV3>): boolean {
+  const me = rc.target.players.find(p => p.playerId === rc.localPlayerId);
+  return !!me && me.lives > 0;
+}
+
+export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Input> = {
   manifest,
   touchControls: {
-    dpad: true, // only left/right map to inputs; up/down are no-ops here
-    buttons: [{ label: 'BẮN', key: ' ' }, { label: 'TÊN LỬA', key: 'm' }],
+    // One analog-feel joystick drives movement; touching it auto-fires (mapJoystick
+    // bundles SET_AUTOFIRE). The only button is the missile — no BẮN button.
+    joystick: { mode: "horizontal", side: "left" },
+    buttons: [{ label: "TÊN LỬA", key: "m" }],
   },
 
   createCamera(canvasWidth: number, canvasHeight: number): Camera {
@@ -33,6 +63,9 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Chi
   renderFrame(rc: RenderContext<ChickenInvadersStateV3>): void {
     const { renderer, ctx2d, target, camera, timeMs, localPlayerId } = rc;
     const width = ctx2d.canvas.width;
+    // Keep on-screen text ≥ its CSS size even when the canvas is scaled down on a
+    // phone (cssScale ≈ 0.49 on a 390 px viewport); clamp so desktop stays sane.
+    const hud = (css: number) => Math.min(26, Math.round(css / (rc.cssScale ?? 1)));
 
     // Chickens (derived positions — same pure function the engine uses).
     for (const slot of target.wave.chickens) {
@@ -65,10 +98,13 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Chi
       renderer.drawSprite(drop.kind === "GIFT" ? "GIFT" : drop.kind === "FOOD" ? "FOOD" : "MISSILE_DROP", tmp.x, tmp.y);
     }
 
-    // Ships on the fixed row; respawning ships blink gray.
+    // Ships on the fixed row; respawning ships blink gray. x is lerped against the
+    // previous snapshot so held movement is smooth on high-refresh displays.
     for (const p of target.players) {
       if (p.lives <= 0) continue;
-      camera.toScreen(p.x, BAL.shipYFixed, tmp);
+      const prevP = rc.prev.players.find(q => q.playerId === p.playerId);
+      const shipX = prevP ? LerpMath.lerpFixed(prevP.x, p.x, rc.tLerp) : p.x;
+      camera.toScreen(shipX, BAL.shipYFixed, tmp);
       const respawning = p.respawnUntil > target.tick && Math.floor(timeMs / 150) % 2 === 0;
       renderer.drawSprite(respawning ? "SHIP_RESPAWN" : "SHIP", tmp.x - 15, tmp.y);
       ctx2d.fillStyle = p.playerId === localPlayerId ? "#33FF33" : "#33FFFF";
@@ -80,42 +116,105 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Chi
     // HUD.
     const me = target.players.find(p => p.playerId === localPlayerId);
     ctx2d.fillStyle = "#33FF33";
-    ctx2d.font = '14px "JetBrains Mono"';
+    ctx2d.font = `${hud(14)}px "JetBrains Mono"`;
     const grace = target.wave.graceUntilTick > 0
       ? `  ĐỢT MỚI SAU ${Math.max(0, Math.ceil((target.wave.graceUntilTick - target.tick) / manifest.config.tickRateHz))}s`
       : "";
-    ctx2d.fillText(`ĐỢT ${target.wave.index}${target.boss ? " — TRÙM" : ""}${grace}`, 20, 22);
+    ctx2d.fillText(`ĐỢT ${target.wave.index}${target.boss ? " — TRÙM" : ""}${grace}`, 20, hud(14) + 8);
     if (me) {
-      ctx2d.font = '11px "JetBrains Mono"';
+      const line2 = hud(14) + hud(11) + 12;
+      ctx2d.font = `${hud(11)}px "JetBrains Mono"`;
+      const shield = me.shieldUntil > target.tick
+        ? `  KHIÊN ${Math.ceil((me.shieldUntil - target.tick) / manifest.config.tickRateHz)}s` : "";
       ctx2d.fillText(
-        `ĐIỂM ${me.score}  MẠNG ${"♥".repeat(Math.max(0, me.lives))}  SÚNG C${me.weaponLevel}  TÊN LỬA ${me.missiles}`,
-        20, 40,
+        `ĐIỂM ${me.score}  MẠNG ${"♥".repeat(Math.max(0, me.lives))}  ${me.weaponType} C${me.weaponLevel}  TÊN LỬA ${me.missiles}${shield}`,
+        20, line2,
       );
+      // Overheat gauge (green→yellow→red; flashes while locked). Inert until 4B-7.
+      const locked = me.overheatUntil > target.tick;
+      const heat = Math.max(0, Math.min(1000, me.heat)) / 1000;
+      const barW = 120, barX = 20, barY = line2 + 8;
+      ctx2d.fillStyle = "#333";
+      ctx2d.fillRect(barX, barY, barW, 6);
+      ctx2d.fillStyle = locked
+        ? (Math.floor(timeMs / 150) % 2 === 0 ? "#FF3333" : "#661111")
+        : heat > 0.66 ? "#FF9933" : heat > 0.33 ? "#FFFF33" : "#33FF66";
+      ctx2d.fillRect(barX, barY, Math.floor(barW * (locked ? 1 : heat)), 6);
+      ctx2d.fillStyle = "#00AA00";
+      ctx2d.font = `${hud(9)}px "JetBrains Mono"`;
+      ctx2d.fillText(locked ? "QUÁ NHIỆT!" : "NHIỆT", barX + barW + 6, barY + 6);
     }
 
-    // Banners.
+    // Banners (outcome-aware: campaign VICTORY vs shared DEFEAT).
     if (target.phase === "FINISHED") {
       const total = target.players.reduce((sum, p) => sum + p.score, 0);
-      ctx2d.fillStyle = "#FF3333";
-      ctx2d.font = '22px "JetBrains Mono"';
-      ctx2d.fillText(`HẠM ĐỘI TAN VỠ — ĐỢT ${target.wave.index}, ĐIỂM ĐỘI ${total}`, width / 2 - 240, 70);
+      const won = target.outcome === "VICTORY";
+      ctx2d.fillStyle = won ? "#33FF33" : "#FF3333";
+      ctx2d.font = `${hud(22)}px "JetBrains Mono"`;
+      const msg = won
+        ? `CHIẾN THẮNG! HOÀN THÀNH MÀN ${target.wave.index} — ĐIỂM ĐỘI ${total}`
+        : `HẠM ĐỘI TAN VỠ — MÀN ${target.wave.index}, ĐIỂM ĐỘI ${total}`;
+      ctx2d.fillText(msg, Math.max(10, width / 2 - hud(22) * msg.length * 0.28), 70);
     } else if (me && me.lives <= 0) {
       ctx2d.fillStyle = "#FF3333";
-      ctx2d.font = '16px "JetBrains Mono"';
-      ctx2d.fillText("MẤT TÀU — ĐANG XEM TRẬN", width / 2 - 120, 70);
+      ctx2d.font = `${hud(16)}px "JetBrains Mono"`;
+      ctx2d.fillText("MẤT TÀU — ĐANG XEM TRẬN", width / 2 - hud(16) * 7, 70);
     }
   },
 
-  // Click anywhere = FIRE (mobile-friendly).
-  mapPointer(): ChickenInvadersClientInput | null {
-    return { type: "FIRE", playerId: "" };
+  // Legacy click path is retired once mapPointerEvent exists; kept as a no-op for
+  // interface completeness (the shell no longer routes clicks here).
+  mapPointer(): Input | null {
+    return null;
   },
 
-  mapKey(ev: { key: string; repeat: boolean }): ChickenInvadersClientInput | null {
-    if (ev.key === "ArrowLeft" || ev.key === "a") return { type: "MOVE", playerId: "", dx: -1 };
-    if (ev.key === "ArrowRight" || ev.key === "d") return { type: "MOVE", playerId: "", dx: 1 };
-    if (ev.key === " ") return { type: "FIRE", playerId: "" };
+  // Desktop keyboard, held-state (the shell suppresses OS auto-repeat because
+  // mapKeyUp exists). A/D or arrows set the movement chord; Space holds autofire.
+  mapKey(ev: { key: string; repeat: boolean }, rc: RenderContext<ChickenInvadersStateV3>): Input | null {
+    if (!localAlive(rc)) return null;
+    if (ev.key === "ArrowLeft" || ev.key === "a") { held.left = true; return dirInputOnChange(); }
+    if (ev.key === "ArrowRight" || ev.key === "d") { held.right = true; return dirInputOnChange(); }
+    if (ev.key === " ") return { type: "SET_AUTOFIRE", playerId: "", on: true };
     if (ev.key === "m") return { type: "USE_MISSILE", playerId: "" };
     return null;
+  },
+
+  mapKeyUp(ev: { key: string }, rc: RenderContext<ChickenInvadersStateV3>): Input | null {
+    if (ev.key === "ArrowLeft" || ev.key === "a") { held.left = false; return dirInputOnChange(); }
+    if (ev.key === "ArrowRight" || ev.key === "d") { held.right = false; return dirInputOnChange(); }
+    if (ev.key === " ") return { type: "SET_AUTOFIRE", playerId: "", on: false };
+    void rc;
+    return null;
+  },
+
+  // Mouse/finger on the canvas: left-drag/hold auto-fires, right-click launches a
+  // missile, and any move steers the ship toward the pointer's map column.
+  mapPointerEvent(ev, rc): Input | null {
+    if (!localAlive(rc)) return null;
+    if (ev.kind === "down") {
+      if (ev.button === 2) return { type: "USE_MISSILE", playerId: "" };
+      return { type: "SET_AUTOFIRE", playerId: "", on: true };
+    }
+    if (ev.kind === "up") {
+      if (ev.button === 2) return null;
+      return { type: "SET_AUTOFIRE", playerId: "", on: false };
+    }
+    // move: canvas px → map x, quantized to one cell, deduped.
+    rc.camera.toGrid(ev.x, ev.y, tmp);
+    const x = Math.max(0, Math.min(MAP.x, tmp.x));
+    const cell = Math.round(x / 1000);
+    if (cell === lastMoveToCell) return null;
+    lastMoveToCell = cell;
+    return { type: "MOVE_TO", playerId: "", x: cell * 1000 };
+  },
+
+  // Mobile joystick (horizontal): engaging it moves AND auto-fires; releasing
+  // stops both. The shell only calls this on quantized-value/phase changes.
+  mapJoystick(ev: JoystickEvent, rc: RenderContext<ChickenInvadersStateV3>): Input | Input[] | null {
+    if (!localAlive(rc)) return null;
+    const dir = (ev.x > 0 ? 1 : ev.x < 0 ? -1 : 0) as -1 | 0 | 1;
+    if (ev.phase === "start") return [{ type: "MOVE_DIR", playerId: "", dir }, { type: "SET_AUTOFIRE", playerId: "", on: true }];
+    if (ev.phase === "end") return [{ type: "MOVE_DIR", playerId: "", dir: 0 }, { type: "SET_AUTOFIRE", playerId: "", on: false }];
+    return { type: "MOVE_DIR", playerId: "", dir };
   },
 };

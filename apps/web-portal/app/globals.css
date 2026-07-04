@@ -5,3 +5,10 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Mobile play hardening (ROADMAP 4B-4): kill pull-to-refresh / scroll-chaining
+   bounce and the grey tap flash so joystick + canvas gestures feel native. */
+html, body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}

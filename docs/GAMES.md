@@ -178,11 +178,15 @@
 
 **Controls**
 
-| Input | Action |
-|---|---|
-| A/D hoặc ←/→ | Di chuyển tàu |
-| Space (hoặc click/chạm) | Bắn |
-| M | Phóng tên lửa (quét sạch trứng, nổ toàn màn hình) |
+| Input | Action | Thiết bị |
+|---|---|---|
+| A/D hoặc ←/→ (giữ phím) | Di chuyển tàu | Desktop |
+| Di chuột trên màn chơi | Tàu bay theo con trỏ | Desktop |
+| Giữ chuột trái / Space | Bắn liên tục | Desktop |
+| Chuột phải / M | Phóng tên lửa (quét sạch trứng, nổ toàn màn hình) | Desktop |
+| Cần điều khiển (góc trái) | Di chuyển — tự động bắn khi đang chạm | Cảm ứng |
+| Kéo ngón tay trên màn chơi | Tàu bay theo ngón tay | Cảm ứng |
+| Nút TÊN LỬA (góc phải) | Phóng tên lửa | Cảm ứng |
 
 **Balance** *(source: `packages/games/chicken-invaders/src/manifest.ts`)*
 

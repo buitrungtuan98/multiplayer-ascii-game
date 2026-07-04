@@ -82,7 +82,16 @@ ${games.map(m => {
   const c = m.config;
   const balance = Object.entries(c.balance as Record<string, unknown>)
     .map(([k, v]) => `| \`${k}\` | \`${JSON.stringify(v)}\` |`).join("\n");
-  const controls = m.docs.controls.map(x => `| ${x.input} | ${x.action} |`).join("\n");
+  // Add a device column only when a game scopes any control row (4B-1); other
+  // games keep the original two-column table (zero diff).
+  const hasDevice = m.docs.controls.some(x => x.device && x.device !== "all");
+  const deviceLabel = (d?: string) => d === "touch" ? "Cảm ứng" : d === "desktop" ? "Desktop" : "Tất cả";
+  const controls = m.docs.controls.map(x => hasDevice
+    ? `| ${x.input} | ${x.action} | ${deviceLabel(x.device)} |`
+    : `| ${x.input} | ${x.action} |`).join("\n");
+  const controlsHeader = hasDevice
+    ? "| Input | Action | Thiết bị |\n|---|---|---|"
+    : "| Input | Action |\n|---|---|";
   const bots = c.botSupport
     ? `up to ${c.botSupport.maxBots} (${Object.keys(c.botSupport.profiles).join(", ")})`
     : "not supported yet";
@@ -101,8 +110,7 @@ ${games.map(m => {
 
 **Controls**
 
-| Input | Action |
-|---|---|
+${controlsHeader}
 ${controls}
 
 **Balance** *(source: \`packages/games/${c.gameId}/src/manifest.ts\`)*
