@@ -90,6 +90,10 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   const lastMoveSendMs = useRef(0);
   const soundRef = useRef<SoundManager | null>(null);
   const soundHandleRef = useRef<{ play: (c: SoundChannel, p: number[], g?: number) => void } | null>(null);
+  // Responsive canvas (ROADMAP 4B+): the flex sizing box we measure, and the
+  // debounce timer for re-pre-rendering sprites at the new camera scale.
+  const sizeBoxRef = useRef<HTMLDivElement>(null);
+  const spriteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [phase, setPhase] = useState<GamePhase | 'CONNECTING' | 'ERROR'>('CONNECTING');
   const [roster, setRoster] = useState<Seat[]>([]);
@@ -105,6 +109,9 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   // which would get a dead joystick) plus a first-touch escalation. Never
   // auto-downgrades mid-game.
   const [touchUi, setTouchUi] = useState(false);
+  // Set on module load: opt into the responsive/DPR canvas (chicken) vs the legacy
+  // fixed 800×600 buffer (the other four games render byte-identically).
+  const [responsive, setResponsive] = useState(false);
 
   // Sound: one manager per shell, unlocked on the first gesture (autoplay policy).
   useEffect(() => {
@@ -154,6 +161,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         moduleRef.current = gameModule;
         playerIdRef.current = creds.playerId;
         setGameId(creds.gameId);
+        setResponsive(!!gameModule.responsiveCanvas);
 
         const canvas = canvasRef.current!;
         const renderer = new AsciiRenderer(canvas);
@@ -233,20 +241,101 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     return () => cancelAnimationFrame(raf);
   }, [ready]);
 
-  // Track CSS-scale (buffer px per CSS px) once per resize — passed to modules so
-  // HUD text stays readable on small screens. ResizeObserver, not per-frame rect.
+  // Canvas sizing. Legacy games keep the fixed 800×600 buffer and only track
+  // cssScale (buffer px per CSS px) for HUD readability. Responsive games
+  // (ClientGameModule.responsiveCanvas) instead get a DPR-aware buffer sized to the
+  // sizing box, with the camera + renderer + sprites rebuilt on resize/rotation/DPR
+  // change — filling the screen and staying crisp on HiDPI.
   useEffect(() => {
+    if (!ready) return;
     const canvas = canvasRef.current;
     if (!canvas || typeof ResizeObserver === 'undefined') return;
-    const update = () => {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width > 0) cssScaleRef.current = rect.width / canvas.width;
+    const mod = moduleRef.current;
+
+    if (!mod?.responsiveCanvas) {
+      const update = () => {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width > 0) cssScaleRef.current = rect.width / canvas.width;
+      };
+      update();
+      const ro = new ResizeObserver(update);
+      ro.observe(canvas);
+      return () => ro.disconnect();
+    }
+
+    const box = sizeBoxRef.current;
+    if (!box) return;
+    const MAX_SIDE = 2600; // buffer longest-side cap (memory / fill budget)
+    const md = mod.manifest.config.mapDimensions;
+    const aspect = md && md.y > 0 ? md.x / md.y : 4 / 3;
+
+    const rebuildSprites = () => {
+      const renderer = rendererRef.current, camera = cameraRef.current, m = moduleRef.current;
+      if (!renderer || !camera || !m) return;
+      const cache = renderer.getCache();
+      cache.clear();
+      loadSprites(cache, m.manifest.sprites, m.spriteScale?.(camera) ?? 1);
+      m.setupBackground(renderer, camera);
     };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(canvas);
-    return () => ro.disconnect();
-  }, [ready]);
+
+    const applySize = () => {
+      const renderer = rendererRef.current, m = moduleRef.current;
+      if (!renderer || !m) return;
+      // Measure from the VIEWPORT + this box's top offset — both independent of the
+      // canvas. The canvas is absolutely positioned inside, so measuring the box's
+      // own content size would feed back and oscillate (flex min-content trap).
+      const top = box.getBoundingClientRect().top;
+      const reserve = touchUi ? 96 : 8; // touch: room for the fixed joystick/buttons
+      const boxW = Math.max(2, window.innerWidth - 16) - 6; // 16 = page padding, 6 = border ring
+      const boxH = Math.max(2, window.innerHeight - top - reserve) - 6;
+      if (boxW < 2 || boxH < 2) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // contain-fit the field aspect, then buffer = CSS px × dpr (longest side capped)
+      const cssW = Math.min(boxW, boxH * aspect);
+      const cssH = Math.min(boxH, boxW / aspect);
+      let bufW = Math.round(cssW * dpr);
+      let bufH = Math.round(cssH * dpr);
+      if (bufW > MAX_SIDE || bufH > MAX_SIDE) {
+        const k = MAX_SIDE / Math.max(bufW, bufH);
+        bufW = Math.round(bufW * k);
+        bufH = Math.round(bufH * k);
+      }
+      canvas.style.width = `${Math.round(cssW)}px`;
+      canvas.style.height = `${Math.round(cssH)}px`;
+      cssScaleRef.current = cssW / bufW;
+      if (canvas.width === bufW && canvas.height === bufH) return; // only css changed
+      canvas.width = bufW;
+      canvas.height = bufH;
+      renderer.resize(bufW, bufH);
+      cameraRef.current = m.createCamera(bufW, bufH);
+      backgroundReady.current = true;
+      m.setupBackground(renderer, cameraRef.current);
+      // Re-pre-render glyphs at the new scale (debounced — heavy under resize storms).
+      if (spriteTimer.current) clearTimeout(spriteTimer.current);
+      spriteTimer.current = setTimeout(rebuildSprites, 150);
+    };
+
+    applySize();
+    const ro = new ResizeObserver(applySize);
+    ro.observe(box);
+    // A pure DPR change (monitor move / browser zoom) needn't change the CSS box, so
+    // watch it explicitly and re-subscribe to the new dpp resolution each time.
+    let mq: MediaQueryList | null = null;
+    const onDpr = () => { applySize(); watchDpr(); };
+    const watchDpr = () => {
+      mq?.removeEventListener?.('change', onDpr);
+      mq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      mq.addEventListener?.('change', onDpr);
+    };
+    watchDpr();
+    window.addEventListener('orientationchange', applySize);
+    return () => {
+      ro.disconnect();
+      mq?.removeEventListener?.('change', onDpr);
+      window.removeEventListener('orientationchange', applySize);
+      if (spriteTimer.current) clearTimeout(spriteTimer.current);
+    };
+  }, [ready, responsive, touchUi]);
 
   // Build a RenderContext from the current sample — shared by the render loop and
   // every input path so the CSS-scale coordinate fix lives in one place.
@@ -422,6 +511,27 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     .filter(c => !c.device || c.device === 'all' || c.device === mode);
   const touch = moduleRef.current?.touchControls;
 
+  // Shared canvas element. Responsive games get an explicit-CSS-px size (set
+  // imperatively by applySize) and drop the auto/max-* classes; legacy games keep
+  // the intrinsic-size fit exactly as before.
+  const canvasEl = (
+    <canvas
+      ref={canvasRef}
+      width={800}
+      height={600}
+      data-testid="game-canvas"
+      className={responsive
+        ? "bg-[#050505] cursor-crosshair block touch-none"
+        : "bg-[#050505] cursor-crosshair block touch-none w-auto h-auto max-w-full max-h-[calc(100dvh-6.5rem)]"}
+      onClick={onCanvasClick}
+      onPointerDown={onCanvasPointer('down')}
+      onPointerMove={onCanvasPointer('move')}
+      onPointerUp={onCanvasPointer('up')}
+      onPointerCancel={onCanvasPointer('up')}
+      onContextMenu={(e) => e.preventDefault()}
+    />
+  );
+
   return (
     <div className="min-h-dvh bg-black flex flex-col items-center justify-center p-2 md:p-4 select-none">
       <div className="mb-3 text-[#33FF33] font-mono text-lg md:text-xl text-center flex items-center gap-3" data-testid="phase-banner">
@@ -516,20 +626,25 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         </div>
       )}
 
-      <div className="border-2 border-[#33FF33] shadow-[0_0_20px_rgba(51,255,51,0.3)] inline-block max-w-full">
-        <canvas
-          ref={canvasRef}
-          width={800}
-          height={600}
-          data-testid="game-canvas"
-          className="bg-[#050505] cursor-crosshair block touch-none w-auto h-auto max-w-full max-h-[calc(100dvh-6.5rem)]"
-          onClick={onCanvasClick}
-          onPointerDown={onCanvasPointer('down')}
-          onPointerMove={onCanvasPointer('move')}
-          onPointerUp={onCanvasPointer('up')}
-          onPointerCancel={onCanvasPointer('up')}
-          onContextMenu={(e) => e.preventDefault()}
-        />
+      {/* ONE structure for both modes — only the classNames differ — so the <canvas>
+          keeps the same tree position and is NEVER remounted when `responsive` flips
+          (a remount would orphan the AsciiRenderer's 2D context on a detached canvas,
+          leaving sprites/background invisible). Non-responsive games collapse both
+          wrappers with `display:contents`, preserving the legacy border→canvas layout.
+          Responsive: flex-1 gives the leftover viewport height (its top offset is what
+          applySize measures); the absolute inner centers the canvas; on touch,
+          `bottom` reserves a band so the fixed joystick/buttons don't overlap. */}
+      <div ref={sizeBoxRef} className={responsive ? 'flex-1 min-h-0 self-stretch relative' : 'contents'}>
+        <div
+          className={responsive
+            ? `absolute inset-0 flex ${touchUi ? 'items-start' : 'items-center'} justify-center overflow-hidden`
+            : 'contents'}
+          style={responsive && touchUi ? { bottom: '6rem' } : undefined}
+        >
+          <div className={`border-2 border-[#33FF33] shadow-[0_0_20px_rgba(51,255,51,0.3)] inline-block${responsive ? '' : ' max-w-full'}`}>
+            {canvasEl}
+          </div>
+        </div>
       </div>
 
       {phase === 'FINISHED' && (

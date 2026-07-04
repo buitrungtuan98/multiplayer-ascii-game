@@ -93,5 +93,14 @@ export interface ClientGameModule<TState = any, TInput = any> {
    *  edges. May return several inputs (e.g. MOVE_DIR + SET_AUTOFIRE on engage). */
   mapJoystick?(ev: JoystickEvent, rc: RenderContext<TState>): TInput | TInput[] | null;
   touchControls?: TouchControls;
+  /** Opt in to the shell's responsive, DPR-aware canvas buffer: the shell sizes the
+   *  buffer to the displayed box × devicePixelRatio and rebuilds the camera +
+   *  renderer + sprites on resize/rotation/DPR change. Absent/false ⇒ the legacy
+   *  fixed 800×600 buffer (other games stay byte-identical). */
+  responsiveCanvas?: boolean;
+  /** Field-anchored sprite scale for the live camera (≈ pixelsPerUnit ÷ the game's
+   *  design baseline). Lets the shell re-pre-render glyphs proportional to the
+   *  buffer so entities keep their on-screen size at any resolution. Default ⇒ 1. */
+  spriteScale?(camera: Camera): number;
   Hud?: ComponentType<{ state: TState; localPlayerId: string; roomId: string }>;
 }

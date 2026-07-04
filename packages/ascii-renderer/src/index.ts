@@ -39,6 +39,12 @@ export class AsciiSpriteCache {
   public getSprite(id: string): HTMLCanvasElement | undefined {
     return this.cache.get(id);
   }
+
+  /** Drop every cached glyph so they can be re-pre-rendered at a new font size
+   *  (responsive canvas: sprite scale follows the camera). */
+  public clear(): void {
+    this.cache.clear();
+  }
 }
 
 export class AsciiRenderer {
@@ -69,6 +75,17 @@ export class AsciiRenderer {
 
   public getCache(): AsciiSpriteCache {
     return this.spriteCache;
+  }
+
+  /** Resize the buffer (responsive canvas): update cached dims + the offscreen
+   *  background canvas, and mark the background for a repaint. The caller sets the
+   *  &lt;canvas&gt; width/height and re-runs setupBackground. */
+  public resize(width: number, height: number) {
+    this.width = width;
+    this.height = height;
+    this.backgroundCanvas.width = width;
+    this.backgroundCanvas.height = height;
+    this.isBackgroundDirty = true;
   }
 
   /**

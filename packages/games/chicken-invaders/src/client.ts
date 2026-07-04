@@ -129,10 +129,27 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
     buttons: [{ label: "TÊN LỬA", key: "m" }],
   },
 
+  // Responsive/DPR canvas (ROADMAP 4B+): the shell sizes the buffer to the display
+  // box × devicePixelRatio and rebuilds camera+renderer+sprites on resize/rotation.
+  // spriteScale re-pre-renders glyphs proportional to the camera so entities keep a
+  // sensible on-screen size at any resolution (12 = the px/cell design baseline);
+  // every field-anchored offset in renderFrame multiplies by P = pixelsPerUnit/12 so
+  // it tracks the sprite size. CLIENT-ONLY — the deterministic engine is untouched.
+  responsiveCanvas: true,
+  spriteScale(camera: Camera): number {
+    return camera.pixelsPerUnit / 12;
+  },
+
   createCamera(canvasWidth: number, canvasHeight: number): Camera {
-    // 80×50 map: fit by height, center horizontally.
-    const scale = canvasHeight / (MAP.y / 1000);
-    return new Camera("TOPDOWN", (canvasWidth - scale * (MAP.x / 1000)) / 2, 0, scale);
+    // 80×50 map: contain-fit (whole field visible — it was clipped ~80px/side under
+    // the old fit-by-height at 800×600), centered on both axes so letterbox is even.
+    const scale = Math.min(canvasWidth / (MAP.x / 1000), canvasHeight / (MAP.y / 1000));
+    return new Camera(
+      "TOPDOWN",
+      (canvasWidth - scale * (MAP.x / 1000)) / 2,
+      (canvasHeight - scale * (MAP.y / 1000)) / 2,
+      scale,
+    );
   },
 
   setupBackground(renderer: AsciiRenderer, _camera: Camera): void {
@@ -142,13 +159,17 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
   renderFrame(rc: RenderContext<ChickenInvadersStateV3>): void {
     const { renderer, ctx2d, target, camera, timeMs, localPlayerId } = rc;
     const width = ctx2d.canvas.width;
+    // Field-anchored scale: sprites are re-pre-rendered at this factor by the shell,
+    // so ship/shield/name offsets (tuned for the 12 px/cell design baseline) multiply
+    // by it to stay aligned with the glyphs at any resolution.
+    const P = camera.pixelsPerUnit / 12;
 
     // Register the background-music loop once, then emit SFX for state changes.
     if (!snd.musicSet && rc.music) { rc.music(MUSIC); snd.musicSet = true; }
     playSounds(rc);
-    // Keep on-screen text ≥ its CSS size even when the canvas is scaled down on a
-    // phone (cssScale ≈ 0.49 on a 390 px viewport); clamp so desktop stays sane.
-    const hud = (css: number) => Math.min(26, Math.round(css / (rc.cssScale ?? 1)));
+    // On-screen text keeps a constant CSS size across DPR: bufferPx = cssPx / cssScale
+    // (cssScale = CSS px per buffer px = 1/dpr on the responsive canvas).
+    const hud = (css: number) => Math.max(1, Math.round(css / (rc.cssScale ?? 1)));
 
     // Enemies (derived positions — same pure function the engine uses). Each kind
     // has its own ASCII sprite; phantoms fade out on their hidden phase.
@@ -178,10 +199,12 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
         renderer.drawSprite(i === weakIndex && flashOn ? "BOSS_WEAK" : "BOSS_SEG", tmp.x, tmp.y);
       }
       const enraged = boss.kind === "MAIN" && boss.hp * 2 <= boss.maxHp;
+      const barW = Math.round(width * 0.28), barX = Math.round((width - barW) / 2);
+      const barY = Math.round(8 * P), barH = Math.max(3, Math.round(6 * P));
       ctx2d.fillStyle = "#550000";
-      ctx2d.fillRect(width / 2 - 100, 8, 200, 6);
+      ctx2d.fillRect(barX, barY, barW, barH);
       ctx2d.fillStyle = enraged ? "#FF33FF" : "#FF3333";
-      ctx2d.fillRect(width / 2 - 100, 8, Math.floor(200 * boss.hp / boss.maxHp), 6);
+      ctx2d.fillRect(barX, barY, Math.floor(barW * boss.hp / boss.maxHp), barH);
     }
 
     // Meteors (bonus rounds).
@@ -231,20 +254,21 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
       const shipX = prevP ? LerpMath.lerpFixed(prevP.x, p.x, rc.tLerp) : p.x;
       camera.toScreen(shipX, BAL.shipYFixed, tmp);
       const respawning = p.respawnUntil > target.tick && Math.floor(timeMs / 150) % 2 === 0;
-      renderer.drawSprite(respawning ? "SHIP_RESPAWN" : "SHIP", tmp.x - 15, tmp.y);
+      renderer.drawSprite(respawning ? "SHIP_RESPAWN" : "SHIP", tmp.x - 15 * P, tmp.y);
       // Shield: a cyan ring around the ship while active (guns stay hot).
       if (p.shieldUntil > target.tick) {
         ctx2d.strokeStyle = "#33CCFF";
         ctx2d.globalAlpha = 0.4 + 0.3 * (Math.floor(timeMs / 200) % 2);
+        ctx2d.lineWidth = Math.max(1, Math.round(P));
         ctx2d.beginPath();
-        ctx2d.arc(tmp.x, tmp.y + 6, 22, 0, Math.PI * 2);
+        ctx2d.arc(tmp.x, tmp.y + 6 * P, 22 * P, 0, Math.PI * 2);
         ctx2d.stroke();
         ctx2d.globalAlpha = 1;
       }
       ctx2d.fillStyle = p.playerId === localPlayerId ? "#33FF33" : "#33FFFF";
-      ctx2d.font = '10px "JetBrains Mono"';
+      ctx2d.font = `${hud(10)}px "JetBrains Mono"`;
       const name = target.seats.find(s => s.playerId === p.playerId)?.username ?? p.playerId;
-      ctx2d.fillText(name.substring(0, 12), tmp.x - 15, tmp.y + 24);
+      ctx2d.fillText(name.substring(0, 12), tmp.x - 15 * P, tmp.y + 24 * P);
     }
 
     // HUD.
