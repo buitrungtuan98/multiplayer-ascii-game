@@ -11,8 +11,12 @@ import {
   KIND, bossCooldown, bossSegments, eggFallSpeed, eggRateMicro, levelBaseHp, levelMode,
   slotKind, speedMult,
 } from "./campaign";
+import {
+  addHeat, applyWeaponGift, canFire, coolGun, playerDamage, volleyOffsets,
+} from "./weapons";
 import { createChickenBot } from "./bot";
 import { manifest } from "./manifest";
+import { WEAPONS } from "@ascii-game/shared-types/games/chicken-invaders";
 
 type Balance = ChickenInvadersBalance;
 type State = ChickenInvadersStateV3;
@@ -173,6 +177,10 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     const bal = this.balance;
     const map = this.map;
 
+    // Tesla arcs are render-only and rebuilt from scratch each tick (else state
+    // would grow without bound). Cleared before any fire this tick populates it.
+    if (state.arcs.length > 0) state.arcs = [];
+
     // 1) Player inputs. MOVE is the legacy one-step nudge; MOVE_DIR/MOVE_TO set
     //    held intent that step 1.5 applies every tick (ROADMAP 4B-5).
     for (const input of inputs) {
@@ -186,7 +194,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
       } else if (input.type === "MOVE_TO") {
         me.moveTargetX = Math.max(0, Math.min(map.x, input.x));
       } else if (input.type === "FIRE") {
-        this.performFire(state, me, tick);
+        this.performFire(state, me, tick, rng);
       } else if (input.type === "SET_AUTOFIRE") {
         me.autoFire = input.on; // step 1.5 fires this same tick when ready
       } else if (input.type === "USE_MISSILE") {
@@ -209,7 +217,8 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
         else p.x += d > 0 ? bal.shipSpeedFixed : -bal.shipSpeedFixed;
         p.x = Math.max(0, Math.min(map.x, p.x));
       }
-      if (p.autoFire) this.performFire(state, p, tick);
+      const fired = p.autoFire ? this.performFire(state, p, tick, rng) : false;
+      if (!fired) coolGun(p, tick, bal); // idle guns bleed heat
     }
 
     // 2) Level lifecycle: grace → next level; the formation clock advances.
@@ -381,27 +390,108 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     const roll = rng.rangeFixed(0, 999);
     const r = bal.giftRainRatesPermille;
     const x = rng.rangeFixed(2000, this.map.x - 2000);
-    let kind: State["drops"][number]["kind"] | null = null;
-    if (roll < r.gift) kind = "GIFT";
-    else if (roll < r.gift + r.food) kind = "FOOD";
-    else if (roll < r.gift + r.food + r.missile) kind = "MISSILE";
-    else if (roll < r.gift + r.food + r.missile + r.shield) kind = "SHIELD";
-    if (kind) this.pushDrop(state, x, 0, kind);
+    if (roll < r.gift) this.pushDrop(state, x, 0, "GIFT", WEAPONS[rng.rangeFixed(0, WEAPONS.length - 1)]);
+    else if (roll < r.gift + r.food) this.pushDrop(state, x, 0, "FOOD");
+    else if (roll < r.gift + r.food + r.missile) this.pushDrop(state, x, 0, "MISSILE");
+    else if (roll < r.gift + r.food + r.missile + r.shield) this.pushDrop(state, x, 0, "SHIELD");
   }
 
-  private performFire(state: State, me: ChickenPlayer, tick: number): void {
+  /** Fire the player's current weapon, applying cooldown + heat/overheat. Returns
+   *  true iff a volley actually went out (so the caller can cool an idle gun). */
+  private performFire(state: State, me: ChickenPlayer, tick: number, rng: PRNG): boolean {
     const bal = this.balance;
-    if (me.respawnUntil > tick) return; // guns cold while respawning
-    if (me.fireCooldownUntil > tick) return;
-    me.fireCooldownUntil = tick + bal.fireCooldownTicks[me.weaponLevel - 1];
-    const spread: Record<number, number[]> = {
-      1: [0], 2: [-1200, 1200], 3: [-2400, 0, 2400], 4: [-3600, -1200, 0, 1200, 3600],
-    };
-    for (const off of spread[me.weaponLevel]) {
+    if (!canFire(me, tick)) return false;
+    const spec = bal.weapons[me.weaponType];
+    const lvl = me.weaponLevel - 1;
+    me.fireCooldownUntil = tick + spec.cooldown[lvl];
+    const dmg = playerDamage(spec.damage[lvl], state.wave.index, bal);
+    const y = bal.shipYFixed - 2000;
+
+    if (me.weaponType === "BLASTER") {
+      for (const off of volleyOffsets(spec.pellets![lvl], spec.offsetStepFixed!)) {
+        state.playerShots.push({ id: state.nextEntityId++, ownerId: me.playerId, x: me.x + off, y, dmg });
+      }
+    } else if (me.weaponType === "SPREAD") {
+      for (const vx of volleyOffsets(spec.pellets![lvl], spec.vxStepFixed!)) {
+        state.playerShots.push({ id: state.nextEntityId++, ownerId: me.playerId, x: me.x, y, dmg, vx });
+      }
+    } else if (me.weaponType === "LASER") {
       state.playerShots.push({
-        id: state.nextEntityId++, ownerId: me.playerId,
-        x: me.x + off, y: bal.shipYFixed - 2000, dmg: bal.shotDamage,
+        id: state.nextEntityId++, ownerId: me.playerId, x: me.x, y, dmg,
+        vy: -spec.vyFixed!, pierceLeft: spec.pierce![lvl],
       });
+    } else { // TESLA — hitscan chain, resolved immediately
+      this.fireTesla(state, me, dmg, spec.chain![lvl], spec.rangeFixed!, spec.chainRadiusFixed!, tick, rng);
+    }
+
+    addHeat(me, spec.heatPerShot[lvl], tick, bal);
+    return true;
+  }
+
+  /** TESLA: snap to the nearest enemy in range, then chain to the nearest un-hit
+   *  enemy within the hop radius, up to `chain` hops. Damage lands immediately;
+   *  arcs go to state.arcs for the client. Uses the engine's own kill paths so
+   *  score + drops match the projectile weapons. */
+  private fireTesla(
+    state: State, me: ChickenPlayer, dmg: number, chain: number, range: number, hopRadius: number, tick: number, rng: PRNG,
+  ): void {
+    const bal = this.balance;
+    const map = this.map;
+    let fromX = me.x, fromY = bal.shipYFixed;
+    const hitChickens = new Set<number>();
+    let hitBoss = false;
+    const hitMeteors = new Set<number>();
+
+    for (let n = 0; n <= chain; n++) {
+      let best: { x: number; y: number; kind: "chick" | "boss" | "meteor"; ref: ChickenSlot | { id: number } } | null = null;
+      let bestD = n === 0 ? range * range : hopRadius * hopRadius;
+      for (const slot of state.wave.chickens) {
+        if (hitChickens.has(slot.id)) continue;
+        if (slot.k === KIND.PHANTOM && !this.phantomVisible(state.wave, tick)) continue;
+        const pos = chickenPos(slot, state.wave, bal, map);
+        const d = (pos.x - fromX) ** 2 + (pos.y - fromY) ** 2;
+        if (d <= bestD) { bestD = d; best = { ...pos, kind: "chick", ref: slot }; }
+      }
+      if (state.boss && !hitBoss) {
+        const d = (state.boss.x - fromX) ** 2 + (state.boss.y - fromY) ** 2;
+        if (d <= bestD) { bestD = d; best = { x: state.boss.x, y: state.boss.y, kind: "boss", ref: { id: -1 } }; }
+      }
+      for (const m of state.meteors) {
+        if (hitMeteors.has(m.id)) continue;
+        const d = (m.x - fromX) ** 2 + (m.y - fromY) ** 2;
+        if (d <= bestD) { bestD = d; best = { x: m.x, y: m.y, kind: "meteor", ref: m }; }
+      }
+      if (!best) break;
+      state.arcs.push({ x1: fromX, y1: fromY, x2: best.x, y2: best.y });
+      if (best.kind === "chick") {
+        const slot = best.ref as ChickenSlot;
+        hitChickens.add(slot.id);
+        slot.hp -= dmg;
+        if (slot.hp <= 0) {
+          state.wave.chickens = state.wave.chickens.filter(c => c.id !== slot.id);
+          if (state.wave.diveChickenId === slot.id) state.wave.diveChickenId = -1;
+          this.onChickenKilled(state, me.playerId, best.x, best.y, slot.k, rng);
+        }
+      } else if (best.kind === "boss" && state.boss) {
+        hitBoss = true;
+        state.boss.hp -= mulPermille(dmg, bal.bossBodyHitPermille);
+        if (state.boss.hp <= 0) {
+          me.score += state.boss.kind === "MINI" ? bal.scoreTable.miniBoss : bal.scoreTable.boss;
+          state.boss = null;
+        }
+      } else if (best.kind === "meteor") {
+        const m = best.ref as { id: number };
+        hitMeteors.add(m.id);
+        const meteor = state.meteors.find(x => x.id === m.id);
+        if (meteor) {
+          meteor.hp -= dmg;
+          if (meteor.hp <= 0) {
+            state.meteors = state.meteors.filter(x => x.id !== m.id);
+            me.score += bal.scoreTable.food;
+          }
+        }
+      }
+      fromX = best.x; fromY = best.y;
     }
   }
 
@@ -458,7 +548,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
           if (slot.hp <= 0) {
             state.wave.chickens = state.wave.chickens.filter(c => c.id !== slot.id);
             if (state.wave.diveChickenId === slot.id) state.wave.diveChickenId = -1;
-            this.onChickenKilled(state, shot, pos.x, pos.y, slot.k, rng);
+            this.onChickenKilled(state, shot.ownerId, pos.x, pos.y, slot.k, rng);
           }
           if (this.pierceOrConsume(shot, slot.id)) { consumed = true; }
           break;
@@ -532,27 +622,32 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
   }
 
   private onChickenKilled(
-    state: State, shot: State["playerShots"][number], x: number, y: number, kind: number, rng: PRNG,
+    state: State, killerId: string, x: number, y: number, kind: number, rng: PRNG,
   ): void {
     const bal = this.balance;
-    const killer = state.players.find(p => p.playerId === shot.ownerId);
+    const killer = state.players.find(p => p.playerId === killerId);
     if (killer) killer.score += bal.enemyKinds[kind]?.score ?? bal.scoreTable.chicken;
     this.rollDrop(state, x, y, bal.dropRatesPermille, rng);
   }
 
-  /** Shared drop roll: gift / food / missile at the given rates (permille). */
+  /** Shared drop roll: gift / food / missile at the given rates (permille). A GIFT
+   *  carries a PRNG-chosen weapon type (ROADMAP 4B-7). */
   private rollDrop(
     state: State, x: number, y: number,
     rates: { gift: number; food: number; missile: number }, rng: PRNG,
   ): void {
     const roll = rng.rangeFixed(0, 999);
-    if (roll < rates.gift) this.pushDrop(state, x, y, "GIFT");
+    if (roll < rates.gift) this.pushDrop(state, x, y, "GIFT", WEAPONS[rng.rangeFixed(0, WEAPONS.length - 1)]);
     else if (roll < rates.gift + rates.food) this.pushDrop(state, x, y, "FOOD");
     else if (roll < rates.gift + rates.food + rates.missile) this.pushDrop(state, x, y, "MISSILE");
   }
 
-  private pushDrop(state: State, x: number, y: number, kind: State["drops"][number]["kind"]): void {
-    state.drops.push({ id: state.nextEntityId++, x, y, kind });
+  private pushDrop(
+    state: State, x: number, y: number, kind: State["drops"][number]["kind"], weaponType?: State["drops"][number]["weaponType"],
+  ): void {
+    const drop: State["drops"][number] = { id: state.nextEntityId++, x, y, kind };
+    if (weaponType) drop.weaponType = weaponType;
+    state.drops.push(drop);
   }
 
   /** Meteor hazards (bonus rounds): fall + drift, and hit ships like eggs do. */
@@ -648,7 +743,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
   private applyPickup(p: ChickenPlayer, drop: State["drops"][number], tick: number): void {
     const bal = this.balance;
     if (drop.kind === "GIFT") {
-      p.weaponLevel = Math.min(4, p.weaponLevel + 1) as ChickenPlayer["weaponLevel"];
+      applyWeaponGift(p, drop.weaponType); // same type → +level, different → switch keep level
     } else if (drop.kind === "FOOD") {
       p.food++;
       p.score += bal.scoreTable.food;

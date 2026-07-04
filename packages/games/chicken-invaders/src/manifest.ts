@@ -98,6 +98,33 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
       bossWeakHitPermille: 2500,
       bossBodyHitPermille: 600,
 
+      // Weapons (arrays indexed by level−1) + overheat. DPS is tuned comparable
+      // across types; roles differ (spread = sweep, laser = boss/column, tesla =
+      // auto-aim comfort). heatPerShot is per volley in permille of the 1000 gauge.
+      weapons: {
+        BLASTER: {
+          damage: [1000, 1000, 1000, 1000], cooldown: [8, 7, 6, 5],
+          heatPerShot: [60, 60, 70, 70], pellets: [1, 2, 3, 5], offsetStepFixed: 1200,
+        },
+        SPREAD: {
+          damage: [650, 650, 700, 700], cooldown: [8, 7, 6, 5],
+          heatPerShot: [90, 90, 100, 100], pellets: [3, 4, 5, 6], vxStepFixed: 700,
+        },
+        LASER: {
+          damage: [1300, 1800, 2400, 3000], cooldown: [7, 7, 6, 6],
+          heatPerShot: [120, 120, 130, 130], pierce: [2, 2, 3, 4], vyFixed: 5000,
+        },
+        TESLA: {
+          damage: [1000, 1050, 1100, 1200], cooldown: [8, 8, 7, 7],
+          // Range covers the full vertical span (ship y≈46k → formations y≈8k) so
+          // the auto-aim actually reaches fresh formations, not just descended ones.
+          heatPerShot: [80, 80, 90, 90], chain: [1, 2, 3, 4], rangeFixed: 40000, chainRadiusFixed: 14000,
+        },
+      },
+      heatCoolPerTick: 12,                    // full gauge bleeds off in ~2.8 s
+      overheatLockTicks: 75,                  // 2.5 s lockout when the gun overheats
+      playerDamageLevelPermillePerLevel: 12,  // +1.2 % damage per level (curve knob)
+
       // Bonus rounds.
       bonusDurationTicks: 600,          // 20 s
       meteorSpawnBaseTicks: 45,

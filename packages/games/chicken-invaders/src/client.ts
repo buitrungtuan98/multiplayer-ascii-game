@@ -118,6 +118,23 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
       renderer.drawSprite(frameSpriteId("METEOR", manifest.sprites, timeMs), tmp.x, tmp.y);
     }
 
+    // Tesla arcs (rebuilt by the engine each tick) — lightning between hops.
+    if (target.arcs.length > 0) {
+      ctx2d.strokeStyle = "#66FFFF";
+      ctx2d.globalAlpha = 0.7;
+      ctx2d.lineWidth = 1;
+      for (const a of target.arcs) {
+        camera.toScreen(a.x1, a.y1, tmp);
+        const x1 = tmp.x, y1 = tmp.y;
+        camera.toScreen(a.x2, a.y2, tmp);
+        ctx2d.beginPath();
+        ctx2d.moveTo(x1, y1);
+        ctx2d.lineTo(tmp.x, tmp.y);
+        ctx2d.stroke();
+      }
+      ctx2d.globalAlpha = 1;
+    }
+
     // Shots, eggs, drops.
     for (const shot of target.playerShots) {
       camera.toScreen(shot.x, shot.y, tmp);

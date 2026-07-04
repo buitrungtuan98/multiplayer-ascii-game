@@ -24,6 +24,23 @@ export interface ChickenKind {
   aimedVxMaxFixed?: number; // SHOOTER: aimed-egg horizontal speed cap
 }
 
+/** One weapon's per-level tuning (arrays indexed by level−1) + firing model
+ *  (ROADMAP 4B-7). damage/cooldown/heat are always present; the rest are used by
+ *  the weapon whose model needs them. */
+export interface ChickenWeapon {
+  damage: number[];        // per level
+  cooldown: number[];      // ticks between shots, per level
+  heatPerShot: number[];   // heat added per volley (permille of the 1000 gauge)
+  pellets?: number[];      // BLASTER/SPREAD: shots per volley
+  offsetStepFixed?: number; // BLASTER: x spacing between parallel pellets
+  vxStepFixed?: number;    // SPREAD: horizontal fan step
+  pierce?: number[];       // LASER: enemies pierced per level
+  vyFixed?: number;        // LASER: upward speed (overrides shotSpeed)
+  chain?: number[];        // TESLA: chain targets per level
+  rangeFixed?: number;     // TESLA: target acquisition range
+  chainRadiusFixed?: number; // TESLA: max hop distance
+}
+
 export interface ChickenInvadersBalance {
   shipSpeedFixed: number;          // 1500 per held tick / MOVE nudge
   shipYFixed: number;              // ships fly on a fixed row near the bottom
@@ -99,6 +116,12 @@ export interface ChickenInvadersBalance {
   bossErosionPermille: number;               // fraction of segments that erode by 0 hp (700 = 70%)
   bossWeakHitPermille: number;               // damage × when hitting the weak segment
   bossBodyHitPermille: number;               // damage × when hitting a normal segment
+
+  // --- weapons & overheat (ROADMAP 4B-7) ---
+  weapons: Record<WeaponType, ChickenWeapon>;
+  heatCoolPerTick: number;                   // heat bled off per tick when not firing (permille)
+  overheatLockTicks: number;                 // guns locked this long once heat hits 1000‰
+  playerDamageLevelPermillePerLevel: number; // player damage × (1 + this‰ × (level−1))
 
   // --- bonus rounds (ROADMAP 4B-6) ---
   bonusDurationTicks: number;                // timer-ended (structural liveness)

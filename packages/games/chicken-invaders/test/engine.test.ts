@@ -365,6 +365,117 @@ describe("campaign engine behavior (ROADMAP 4B-6)", () => {
   });
 });
 
+describe("weapons + overheat (ROADMAP 4B-7)", () => {
+  const setAutofire = (p: string, on: boolean): ChickenInvadersClientInput => ({ type: "SET_AUTOFIRE", playerId: p, on });
+
+  test("each weapon fires its signature volley shape", () => {
+    const shots = (type: "BLASTER" | "SPREAD" | "LASER" | "TESLA", level: 1 | 2 | 3 | 4) => {
+      const { engine, state } = playingState();
+      state.wave.chickens = []; // let projectiles live
+      state.players[0].weaponType = type;
+      state.players[0].weaponLevel = level;
+      const s = engine.update(state, [fire("p1")], 1);
+      return s.playerShots.filter(sh => sh.ownerId === "p1");
+    };
+    expect(shots("BLASTER", 4).length).toBe(BAL.weapons.BLASTER.pellets![3]); // 5 parallel
+    const spread = shots("SPREAD", 4);
+    expect(spread.length).toBe(BAL.weapons.SPREAD.pellets![3]);
+    expect(spread.some(s => (s.vx ?? 0) !== 0)).toBe(true); // fans out
+    const laser = shots("LASER", 1);
+    expect(laser.length).toBe(1);
+    expect(laser[0].pierceLeft).toBe(BAL.weapons.LASER.pierce![0]); // pierces
+    expect(shots("TESLA", 1).length).toBe(0); // hitscan — no projectile
+  });
+
+  test("TESLA chains damage across nearby enemies and records arcs", () => {
+    const { engine, state } = playingState();
+    const me = state.players[0];
+    me.weaponType = "TESLA"; me.weaponLevel = 4; // chains 4
+    me.x = 40000;
+    // Cluster three low-hp chickens near the ship's column.
+    state.wave.chickens = [
+      { id: 1, slotCol: 3, slotRow: 2, hp: 10, k: 0 },
+      { id: 2, slotCol: 4, slotRow: 2, hp: 10, k: 0 },
+      { id: 3, slotCol: 5, slotRow: 2, hp: 10, k: 0 },
+    ];
+    const before = state.wave.chickens.length;
+    const s = engine.update(state, [fire("p1")], 1);
+    expect(s.wave.chickens.length).toBeLessThan(before); // chained kills
+    expect(s.arcs.length).toBeGreaterThan(0);            // client render data
+  });
+
+  test("LASER pierces multiple enemies with one shot (single hit each)", () => {
+    const { engine, state } = playingState();
+    const me = state.players[0];
+    me.weaponType = "LASER"; me.weaponLevel = 4; me.x = 40000;
+    // Two chickens stacked in the beam's column.
+    const col = 4;
+    state.wave.chickens = [
+      { id: 1, slotCol: col, slotRow: 0, hp: 10, k: 0 },
+      { id: 2, slotCol: col, slotRow: 1, hp: 10, k: 0 },
+    ];
+    me.x = chickenPos(state.wave.chickens[0], state.wave, BAL, MAP).x;
+    let s = engine.update(state, [fire("p1")], 1);
+    for (let t = 2; t < 30 && s.wave.chickens.length > 0; t++) s = engine.update(s, [], t);
+    expect(s.wave.chickens.length).toBe(0); // the one beam took both
+  });
+
+  test("sustained autofire overheats and locks the gun, then recovers", () => {
+    const { engine, state } = playingState();
+    state.wave.chickens = [];
+    // A heavy weapon (LASER L4: heat 130/shot, cd 6) builds heat faster than it
+    // cools, so sustained fire overheats. A weak BLASTER L1 intentionally never
+    // does — that asymmetry is the point of the mechanic.
+    state.players[0].weaponType = "LASER";
+    state.players[0].weaponLevel = 4;
+    let s = engine.update(state, [setAutofire("p1", true)], 1);
+    // Fire until overheat locks (heat gauge hits 1000).
+    let tick = 2, locked = false;
+    for (; tick < 400 && !locked; tick++) {
+      s = engine.update(s, [], tick);
+      if (s.players[0].overheatUntil > tick) locked = true;
+    }
+    expect(locked).toBe(true);
+    expect(s.players[0].heat).toBe(1000);
+    // While locked, no new shots come out.
+    const idAtLock = s.nextEntityId;
+    s = engine.update(s, [], tick);
+    expect(s.nextEntityId).toBe(idAtLock);
+    // Release the trigger, then run past the lock: heat cools and the lock clears
+    // (leaving autofire on would just re-overheat — that's correct behavior).
+    const until = s.players[0].overheatUntil;
+    s = engine.update(s, [setAutofire("p1", false)], tick + 1);
+    for (let t = tick + 2; t <= until + 5; t++) s = engine.update(s, [], t);
+    expect(s.players[0].overheatUntil).toBeLessThanOrEqual(until);
+    expect(s.players[0].heat).toBeLessThan(1000);
+  });
+
+  test("GIFT: same type levels up (cap 4); different type switches keeping level; death drops a level", () => {
+    const { engine, state } = playingState();
+    const me = state.players[0];
+    me.weaponType = "BLASTER"; me.weaponLevel = 2; me.x = 40000;
+    state.wave.chickens = [];
+    const dropAt = (kind: "GIFT", wt: "BLASTER" | "SPREAD") =>
+      state.drops.push({ id: state.nextEntityId++, x: me.x, y: BAL.shipYFixed - BAL.dropFallSpeedFixed, kind, weaponType: wt });
+
+    dropAt("GIFT", "BLASTER");
+    let s = engine.update(state, [], 1);
+    expect(s.players[0].weaponType).toBe("BLASTER");
+    expect(s.players[0].weaponLevel).toBe(3); // same type → +1
+
+    s.drops.push({ id: 9001, x: s.players[0].x, y: BAL.shipYFixed - BAL.dropFallSpeedFixed, kind: "GIFT", weaponType: "SPREAD" });
+    s = engine.update(s, [], 2);
+    expect(s.players[0].weaponType).toBe("SPREAD");
+    expect(s.players[0].weaponLevel).toBe(3); // switch keeps level
+
+    // Death drops a level, keeps the type.
+    s.eggs.push({ id: 9100, x: s.players[0].x, y: BAL.shipYFixed - BAL.eggFallSpeedFixed });
+    s = engine.update(s, [], 3);
+    expect(s.players[0].weaponType).toBe("SPREAD");
+    expect(s.players[0].weaponLevel).toBe(2);
+  });
+});
+
 describe("golden master", () => {
   const script = {
     totalTicks: 400,
@@ -378,11 +489,12 @@ describe("golden master", () => {
     },
   };
 
-  // Re-pinned for the campaign (ROADMAP 4B-6): per-kind micro egg-rate and the
-  // new spawn/level model change the RNG consumption order and serialized shape.
-  // The scripted level-1 formation is all-GRUNT (kinds intro later), so the
-  // behavior suites above still hold. History: 2c 2312572947 → V3 1025261457.
-  const PINNED_HASH = 3464001;
+  // Re-pinned for weapons + overheat (ROADMAP 4B-7): heat state and the GIFT
+  // weapon-type PRNG roll change the serialized shape and RNG order. BLASTER L1
+  // is behaviorally identical (1 pellet, dmg 1000) — the behavior suites hold.
+  // History: 2c 2312572947 → V3 1025261457 → campaign 3464001 → weapons 1919520767
+  // (includes the per-tick arcs reset that bounds tesla render state).
+  const PINNED_HASH = 1919520767;
 
   test("pinned hash, double-run, snapshot round-trip", () => {
     const r = runGolden((c) => new ChickenInvadersEngine(c), CONFIG, script);
