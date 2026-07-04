@@ -2,6 +2,14 @@ import type { ComponentType } from "react";
 import type { AsciiRenderer } from "@ascii-game/ascii-renderer";
 import type { GameManifest } from "@ascii-game/shared-types";
 import type { Camera } from "./camera";
+import type { MusicTrack, SoundChannel } from "./audio/sound-manager";
+
+/** Sound handle the shell injects into RenderContext (ROADMAP 4B-8). Games trigger
+ *  SFX by comparing prev/target in renderFrame; the shell owns the SoundManager,
+ *  mute state, and gesture-unlock. A no-op handle is passed when audio is off. */
+export interface SoundHandle {
+  play(channel: SoundChannel, params: number[], gain?: number): void;
+}
 
 /** Everything a game's renderFrame/mapPointer/mapKey receives from the shell. */
 export interface RenderContext<TState> {
@@ -19,6 +27,10 @@ export interface RenderContext<TState> {
    *  HUDs keep on-screen text readable via bufferFontPx ≈ desiredCssPx / cssScale.
    *  Provided by the shell; older shells omit it — read with `?? 1`. */
   cssScale?: number;
+  /** SFX handle (ROADMAP 4B-8). Absent on shells without audio — guard with `?.`. */
+  sound?: SoundHandle;
+  /** Register a looping background track (call once). Absent on older shells. */
+  music?: (track: MusicTrack) => void;
 }
 
 /** Quantized joystick sample delivered to ClientGameModule.mapJoystick. x/y are

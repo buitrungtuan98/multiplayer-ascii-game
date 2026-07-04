@@ -26,6 +26,74 @@ function phantomShown(wave: ChickenInvadersStateV3["wave"], _timeMs: number): bo
   return phase < BAL.phantomVisibleTicks;
 }
 
+// Background music: a short looping ZzFX bass/arp riff (data-only). Registered
+// with the shell's SoundManager on first render.
+const MUSIC = {
+  stepMs: 260,
+  gain: 0.22,
+  steps: [
+    [0.3, 0, 131, 0, 0.1, 0.14, 1, 0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.6],
+    null,
+    [0.3, 0, 196, 0, 0.08, 0.1, 1, 0.5],
+    [0.3, 0, 262, 0, 0.06, 0.08, 1, 0.6],
+    [0.3, 0, 165, 0, 0.1, 0.12, 1, 0.5],
+    null,
+    [0.3, 0, 196, 0, 0.06, 0.08, 1, 0.6],
+    [0.3, 0, 247, 0, 0.06, 0.08, 1, 0.6],
+  ] as (number[] | null)[],
+};
+
+// Per-client sound memory: last-seen values so a change fires exactly one SFX.
+const snd = {
+  id: "", fireCd: 0, enemies: 0, meteors: 0, bossBucket: -1,
+  weaponLevel: 0, missiles: 0, lives: -1, food: 0, shieldUntil: 0, overheatUntil: 0,
+  outcome: null as string | null, musicSet: false,
+};
+
+/** Emit SFX for anything that changed since the last frame (ROADMAP 4B-8). */
+function playSounds(rc: RenderContext<ChickenInvadersStateV3>): void {
+  const s = rc.sound;
+  if (!s) return;
+  const t = rc.target;
+  const sp = manifest.sounds!;
+  const me = t.players.find(p => p.playerId === rc.localPlayerId);
+
+  // Reset memory when the local player identity changes (new room / rematch).
+  if (snd.id !== rc.localPlayerId) {
+    snd.id = rc.localPlayerId;
+    snd.fireCd = me?.fireCooldownUntil ?? 0;
+    snd.enemies = t.wave.chickens.length; snd.meteors = t.meteors.length;
+    snd.bossBucket = t.boss ? Math.floor((t.boss.hp * 10) / t.boss.maxHp) : -1;
+    snd.weaponLevel = me?.weaponLevel ?? 0; snd.missiles = me?.missiles ?? 0;
+    snd.lives = me?.lives ?? -1; snd.food = me?.food ?? 0;
+    snd.shieldUntil = me?.shieldUntil ?? 0; snd.overheatUntil = me?.overheatUntil ?? 0;
+    snd.outcome = t.outcome;
+    return;
+  }
+
+  if (me) {
+    if (me.fireCooldownUntil > snd.fireCd) s.play("GUN", sp.shoot, 0.5);
+    if (me.overheatUntil > snd.overheatUntil) s.play("UI", sp.overheat, 0.6);
+    if (me.lives < snd.lives) s.play("UI", sp.hit, 0.7);
+    if (me.weaponLevel > snd.weaponLevel || me.missiles > snd.missiles
+      || me.food > snd.food || me.shieldUntil > snd.shieldUntil) s.play("UI", sp.pickup, 0.5);
+    snd.fireCd = me.fireCooldownUntil; snd.overheatUntil = me.overheatUntil;
+    snd.lives = me.lives; snd.weaponLevel = me.weaponLevel;
+    snd.missiles = me.missiles; snd.food = me.food; snd.shieldUntil = me.shieldUntil;
+  }
+  if (t.wave.chickens.length < snd.enemies || t.meteors.length < snd.meteors) s.play("ENEMY", sp.explode, 0.4);
+  snd.enemies = t.wave.chickens.length; snd.meteors = t.meteors.length;
+  if (t.boss) {
+    const bucket = Math.floor((t.boss.hp * 10) / t.boss.maxHp);
+    if (snd.bossBucket >= 0 && bucket < snd.bossBucket) s.play("BOSS", sp.bossHit, 0.6);
+    snd.bossBucket = bucket;
+  } else snd.bossBucket = -1;
+  if (t.outcome && t.outcome !== snd.outcome) {
+    s.play("UI", t.outcome === "VICTORY" ? sp.victory : sp.defeat, 0.7);
+  }
+  snd.outcome = t.outcome;
+}
+
 // Module-closure input state (single local player per client). Keyboard chord: the
 // held direction is right − left, so pressing D while A is held gives +1, and
 // releasing D returns to −1 without a spurious 0. The pointer path dedupes by
@@ -74,6 +142,10 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
   renderFrame(rc: RenderContext<ChickenInvadersStateV3>): void {
     const { renderer, ctx2d, target, camera, timeMs, localPlayerId } = rc;
     const width = ctx2d.canvas.width;
+
+    // Register the background-music loop once, then emit SFX for state changes.
+    if (!snd.musicSet && rc.music) { rc.music(MUSIC); snd.musicSet = true; }
+    playSounds(rc);
     // Keep on-screen text ≥ its CSS size even when the canvas is scaled down on a
     // phone (cssScale ≈ 0.49 on a 390 px viewport); clamp so desktop stays sane.
     const hud = (css: number) => Math.min(26, Math.round(css / (rc.cssScale ?? 1)));

@@ -188,6 +188,18 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
     ],
     status: "Implemented",
   },
+  // ZzFX parameter arrays (ROADMAP 4B-8) — the client triggers these by channel on
+  // state changes. Tuned to be short and retro; tweak freely (data only).
+  sounds: {
+    shoot: [0.3, 0.05, 440, 0, 0.01, 0.05, 1, 1.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.6, 0.01],
+    explode: [0.5, 0.1, 120, 0.01, 0.05, 0.2, 4, 1.2, 0, 0, 0, 0, 0, 1.5, 0, 0.3, 0, 0.5, 0.05],
+    bossHit: [0.5, 0.1, 90, 0, 0.06, 0.15, 2, 0.8, -3, 0, 0, 0, 0, 0.4, 0, 0.2, 0, 0.6, 0.04],
+    pickup: [0.4, 0, 660, 0, 0.05, 0.12, 0, 1.8, 0, 0, 220, 0.03, 0, 0, 0, 0, 0, 0.6],
+    overheat: [0.4, 0.1, 200, 0, 0.02, 0.2, 4, 2, 0, -20, 0, 0, 0, 1, 0, 0.5, 0, 0.4, 0.03],
+    hit: [0.5, 0.1, 180, 0, 0.02, 0.15, 3, 1.5, -5, 0, 0, 0, 0, 1.2, 0, 0.4, 0, 0.4, 0.03],
+    victory: [0.5, 0, 523, 0.02, 0.3, 0.4, 0, 1.5, 0, 0, 392, 0.08, 0.1, 0, 0, 0, 0, 0.6, 0.1],
+    defeat: [0.5, 0, 196, 0.02, 0.2, 0.5, 1, 1.2, -4, 0, 0, 0, 0, 0, 0, 0.1, 0, 0.5, 0.1],
+  },
   sprites: {
     SHIP: { text: "/-A-\\", color: "#33FFFF" },
     SHIP_RESPAWN: { text: "/-A-\\", color: "#555555" },

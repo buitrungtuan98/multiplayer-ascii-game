@@ -11,8 +11,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AsciiRenderer } from '@ascii-game/ascii-renderer';
 import {
-  Camera, GameSocket, InterpolationBuffer, loadSprites,
-  type ClientGameModule, type JoystickEvent, type RenderContext,
+  Camera, GameSocket, InterpolationBuffer, loadSprites, SoundManager,
+  SOUND_CHANNELS, type ClientGameModule, type JoystickEvent, type RenderContext,
+  type SoundChannel, type SoundPrefs,
 } from '@ascii-game/game-client-sdk';
 import type { BotDifficulty, GamePhase, Seat } from '@ascii-game/shared-types';
 import { ClientRegistry } from '../games/registry.client';
@@ -87,6 +88,8 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   const heldKeys = useRef<Set<string>>(new Set());
   const cssScaleRef = useRef(1);
   const lastMoveSendMs = useRef(0);
+  const soundRef = useRef<SoundManager | null>(null);
+  const soundHandleRef = useRef<{ play: (c: SoundChannel, p: number[], g?: number) => void } | null>(null);
 
   const [phase, setPhase] = useState<GamePhase | 'CONNECTING' | 'ERROR'>('CONNECTING');
   const [roster, setRoster] = useState<Seat[]>([]);
@@ -96,10 +99,33 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   const [gameId, setGameId] = useState('');
   const [showControls, setShowControls] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [soundPrefs, setSoundPrefs] = useState<SoundPrefs | null>(null);
   // Touch UI shows on coarse-pointer devices (phones/tablets — not touch laptops,
   // which would get a dead joystick) plus a first-touch escalation. Never
   // auto-downgrades mid-game.
   const [touchUi, setTouchUi] = useState(false);
+
+  // Sound: one manager per shell, unlocked on the first gesture (autoplay policy).
+  useEffect(() => {
+    const mgr = new SoundManager();
+    soundRef.current = mgr;
+    soundHandleRef.current = { play: (c, p, g) => mgr.play(c, p, g, performance.now()) };
+    setSoundPrefs(mgr.getPrefs());
+    const detach = mgr.attachUnlock(window);
+    return () => { detach(); mgr.dispose(); };
+  }, []);
+
+  const toggleMaster = () => {
+    const mgr = soundRef.current; if (!mgr) return;
+    mgr.setMaster(!mgr.getPrefs().master);
+    setSoundPrefs(mgr.getPrefs());
+  };
+  const toggleChannel = (ch: SoundChannel) => {
+    const mgr = soundRef.current; if (!mgr) return;
+    mgr.setChannel(ch, !mgr.getPrefs().channels[ch]);
+    setSoundPrefs(mgr.getPrefs());
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -199,6 +225,8 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         timeMs,
         selection: selectionRef.current,
         cssScale: cssScaleRef.current,
+        sound: soundHandleRef.current ?? undefined,
+        music: (track) => soundRef.current?.setMusic(track),
       });
     };
     raf = requestAnimationFrame(loop);
@@ -232,6 +260,8 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     localPlayerId: playerIdRef.current,
     camera: cameraRef.current!, timeMs, selection: selectionRef.current,
     cssScale: cssScaleRef.current,
+    sound: soundHandleRef.current ?? undefined,
+    music: (track) => soundRef.current?.setMusic(track),
   }), []);
 
   const sendKey = useCallback((key: string, repeat = false) => {
@@ -409,7 +439,40 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
           title="Hướng dẫn điều khiển (phím ?)"
           className="border border-[#33FF33] px-2 text-sm cursor-pointer hover:bg-[#002200]"
         >?</button>
+        <button
+          data-testid="toggle-settings"
+          onClick={() => setShowSettings(s => !s)}
+          title="Cài đặt âm thanh"
+          className="border border-[#33FF33] px-2 text-sm cursor-pointer hover:bg-[#002200]"
+        >⚙</button>
       </div>
+
+      {showSettings && soundPrefs && (
+        <div className="mb-3 border border-[#005500] p-3 font-mono text-xs md:text-sm text-[#00AA00] max-w-xs w-full" data-testid="settings-panel">
+          <div className="text-[#C0FFC0] font-bold mb-2">CÀI ĐẶT ÂM THANH</div>
+          <label className="flex items-center justify-between py-1 cursor-pointer">
+            <span>ÂM THANH TỔNG</span>
+            <input type="checkbox" data-testid="sound-master" checked={soundPrefs.master} onChange={toggleMaster} className="accent-[#33FF33]" />
+          </label>
+          <div className="border-t border-[#005500] my-1" />
+          {SOUND_CHANNELS.map(ch => {
+            const label = { MUSIC: 'Nhạc nền', GUN: 'Tiếng súng', ENEMY: 'Tiếng quái', BOSS: 'Tiếng trùm', UI: 'Giao diện' }[ch];
+            return (
+              <label key={ch} className={`flex items-center justify-between py-1 cursor-pointer ${soundPrefs.master ? '' : 'opacity-40'}`}>
+                <span>{label}</span>
+                <input
+                  type="checkbox"
+                  data-testid={`sound-toggle-${ch}`}
+                  checked={soundPrefs.channels[ch]}
+                  disabled={!soundPrefs.master}
+                  onChange={() => toggleChannel(ch)}
+                  className="accent-[#33FF33]"
+                />
+              </label>
+            );
+          })}
+        </div>
+      )}
 
       {showControls && controls.length > 0 && (
         <div className="mb-3 border border-[#005500] p-3 font-mono text-xs md:text-sm text-[#00AA00] max-w-xl" data-testid="controls-overlay">
