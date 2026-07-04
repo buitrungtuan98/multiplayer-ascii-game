@@ -8,6 +8,11 @@ export type PersistencePolicy = 'EPHEMERAL' | 'REDIS_SNAPSHOT';
 
 export type BotDifficulty = 'EASY' | 'MEDIUM' | 'HARD' | 'INSANE';
 
+/** Human-facing game difficulty preset (ROADMAP 4B+). NORMAL is the reference
+ *  tuning; EASY/HARD apply integer/permille multipliers inside the engine.
+ *  NORMAL is the identity path, so the golden master is unaffected. */
+export type GameDifficulty = 'EASY' | 'NORMAL' | 'HARD';
+
 /** Difficulty = data (docs/BOTS.md §1.3). All values integer / fixed-point (×1000). */
 export interface BotDifficultyProfile {
   reactionDelayTicks: number;      // bot re-plans every N ticks
@@ -40,6 +45,10 @@ export interface GameConfig<TBalance = Record<string, number>> {
   /** Level-checkpoint capability (ROADMAP 4B-1): declaring it lets the lobby offer
    *  "start from level N" and validate CreateRoomPayload.options.startLevel. */
   checkpoint?: { maxStartLevel: number };
+  /** Difficulty-preset capability (ROADMAP 4B+): declaring it lets the lobby offer
+   *  Dễ/Thường/Khó and validate CreateRoomPayload.options.difficulty. The engine
+   *  reads gameOptions.difficulty; NORMAL is the reference (identity) path. */
+  supportsDifficulty?: boolean;
   /** Per-connection input budget; the worker maps it onto the runtime token bucket.
    *  Omitted ⇒ the runtime default ({ burst: 10, ratePerSecond: 5 }). */
   inputPolicy?: { ratePerSecond: number; burst: number };
@@ -75,6 +84,9 @@ export interface GameManifest<TBalance = Record<string, number>> {
 export interface GameRoomOptions {
   /** 1-based campaign level to start from; only accepted when config.checkpoint is declared. */
   startLevel?: number;
+  /** Difficulty preset; only accepted when config.supportsDifficulty is declared.
+   *  Omitted / NORMAL ⇒ the reference tuning (engine identity path). */
+  difficulty?: GameDifficulty;
 }
 
 /** GameRoomConfig v2 — everything an engine needs to build a room deterministically. */

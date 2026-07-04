@@ -3,10 +3,17 @@
 import React, { useState, useEffect } from 'react';
 import { Terminal, Globe, Server, Lock, Bot, Trophy, Flag } from 'lucide-react';
 import { AsciiBox, AsciiButton } from '@ascii-game/ui-ascii';
-import { BotDifficulty, RoomMetadata, type LeaderboardPeriod, type LeaderboardRow } from '@ascii-game/shared-types';
+import { BotDifficulty, type GameDifficulty, RoomMetadata, type LeaderboardPeriod, type LeaderboardRow } from '@ascii-game/shared-types';
 import { ManifestRegistry } from '@ascii-game/game-configs';
 
 const BOT_DIFFICULTIES: BotDifficulty[] = ['EASY', 'MEDIUM', 'HARD', 'INSANE'];
+
+// Difficulty presets (ROADMAP 4B+): Vietnamese labels, engine values NORMAL default.
+const DIFFICULTY_PRESETS: { value: GameDifficulty; label: string }[] = [
+  { value: 'EASY', label: 'DỄ' },
+  { value: 'NORMAL', label: 'THƯỜNG' },
+  { value: 'HARD', label: 'KHÓ' },
+];
 
 const PERIOD_LABELS: Record<LeaderboardPeriod, string> = { day: 'NGÀY', week: 'TUẦN', month: 'THÁNG' };
 
@@ -49,6 +56,7 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
   const manifest = ManifestRegistry[params.gameId];
   const gameTitle = manifest?.config.gameTitle ?? params.gameId;
   const checkpoint = manifest?.config.checkpoint;
+  const supportsDifficulty = manifest?.config.supportsDifficulty ?? false;
 
   // Local leaderboard (RAM, server-side) with day/week/month tabs.
   const [period, setPeriod] = useState<LeaderboardPeriod>('day');
@@ -56,6 +64,7 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
   // Checkpoint start-level: highest level this NAME unlocked (server RAM).
   const [unlockedLevel, setUnlockedLevel] = useState(1);
   const [startLevel, setStartLevel] = useState(1);
+  const [difficulty, setDifficulty] = useState<GameDifficulty>('NORMAL');
   const [roomType, setRoomType] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC');
   // Bot seats (docs/BOTS.md §1.5): single-player = 1 human + bots in an ordinary room.
   const botSupport = ManifestRegistry[params.gameId]?.config.botSupport;
@@ -155,7 +164,13 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
           hostName: playerName.trim(),
           visibility: roomType,
           bots: Array.from({ length: botCount }, () => ({ difficulty: botDifficulty })),
-          ...(checkpoint && startLevel > 1 ? { options: { startLevel } } : {}),
+          ...(() => {
+            const options = {
+              ...(checkpoint && startLevel > 1 ? { startLevel } : {}),
+              ...(supportsDifficulty && difficulty !== 'NORMAL' ? { difficulty } : {}),
+            };
+            return Object.keys(options).length > 0 ? { options } : {};
+          })(),
         }),
       });
 
@@ -354,6 +369,28 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
                         ))}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {/* Difficulty preset (ROADMAP 4B+): Dễ/Thường/Khó. Shown only for
+                    games that declare the capability; default THƯỜNG (NORMAL). */}
+                {supportsDifficulty && (
+                  <div data-testid="difficulty-config">
+                    <label className="block text-[#C0FFC0] text-sm mb-2 flex items-center">
+                      <Flag size={16} className="mr-2" /> &gt; ĐỘ KHÓ:
+                    </label>
+                    <div className="flex gap-2">
+                      {DIFFICULTY_PRESETS.map(({ value, label }) => (
+                        <div
+                          key={value}
+                          data-testid={`difficulty-${value}`}
+                          onClick={() => setDifficulty(value)}
+                          className={`flex-1 text-center px-3 py-2 border cursor-pointer transition-all text-sm ${difficulty === value ? 'border-[#33FF33] bg-[#002200] text-[#33FF33]' : 'border-[#005500] text-[#00AA00] hover:border-[#00AA00]'}`}
+                        >
+                          {label}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
 

@@ -43,6 +43,13 @@ describe("shared stats contract", () => {
     expect(parseGameOptions("{nope")).toBeUndefined();
     expect(parseGameOptions(undefined)).toBeUndefined();
     expect(parseGameOptions("")).toBeUndefined();
+    // difficulty (4B+): EASY/HARD carried, NORMAL/garbage dropped, combined with startLevel
+    expect(parseGameOptions(JSON.stringify({ difficulty: "HARD" }))).toEqual({ difficulty: "HARD" });
+    expect(parseGameOptions(JSON.stringify({ difficulty: "EASY" }))).toEqual({ difficulty: "EASY" });
+    expect(parseGameOptions(JSON.stringify({ difficulty: "NORMAL" }))).toBeUndefined(); // default
+    expect(parseGameOptions(JSON.stringify({ difficulty: "INSANE" }))).toBeUndefined();
+    expect(parseGameOptions(JSON.stringify({ startLevel: 5, difficulty: "HARD" })))
+      .toEqual({ startLevel: 5, difficulty: "HARD" });
   });
 });
 

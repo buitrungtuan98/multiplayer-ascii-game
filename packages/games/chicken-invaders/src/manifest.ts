@@ -171,6 +171,9 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
     // Local level-checkpoint capability (4B-4): the lobby offers "start from
     // level N" up to this cap, per player name (RAM checkpoint).
     checkpoint: { maxStartLevel: 100 },
+    // Difficulty-preset capability (4B+): the lobby offers Dễ/Thường/Khó; the
+    // engine reads gameOptions.difficulty (NORMAL = the reference tuning).
+    supportsDifficulty: true,
   },
   docs: {
     description:

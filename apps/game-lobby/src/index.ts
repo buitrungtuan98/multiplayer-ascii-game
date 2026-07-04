@@ -7,7 +7,7 @@ import type {
 import { StatsKeys, normalizeStatsName, periodStamps } from "@ascii-game/shared-types";
 import { ManifestRegistry, Topology, workerWsUrl } from "@ascii-game/game-configs";
 import { createLogger, issueGuestToken } from "@ascii-game/server-runtime";
-import { validateStartLevel } from "./validation";
+import { validateDifficulty, validateStartLevel } from "./validation";
 
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 const PORT = parseInt(process.env.PORT || String(Topology.lobby.port), 10);
@@ -217,6 +217,15 @@ serve<{ gameId: string | null }>({
             payload.options, manifest.config.checkpoint?.maxStartLevel, unlocked,
           );
           if (!startLevel.ok) return json({ error: startLevel.error }, req, 400);
+          const difficulty = validateDifficulty(
+            payload.options, manifest.config.supportsDifficulty,
+          );
+          if (!difficulty.ok) return json({ error: difficulty.error }, req, 400);
+          // Merge the accepted options into one JSON field (absent when all default).
+          const gameOptions: GameRoomOptions = {
+            ...(startLevel.startLevel !== null ? { startLevel: startLevel.startLevel } : {}),
+            ...(difficulty.difficulty !== null ? { difficulty: difficulty.difficulty } : {}),
+          };
           const seed = randomInt(1, 2147483646);
           await redis.hset(`room:${roomCode}:metadata`, {
             id: roomCode,
@@ -231,8 +240,8 @@ serve<{ gameId: string | null }>({
             workerPort: String(workerPort),
             seed: String(seed),
             bots: JSON.stringify(bots),
-            ...(startLevel.startLevel !== null
-              ? { gameOptions: JSON.stringify({ startLevel: startLevel.startLevel }) }
+            ...(Object.keys(gameOptions).length > 0
+              ? { gameOptions: JSON.stringify(gameOptions) }
               : {}),
           });
           await redis.sadd(`rooms:index:${payload.gameId}`, roomCode);

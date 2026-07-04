@@ -27,11 +27,17 @@ export function parseGameOptions(raw: string | undefined | null): GameRoomOption
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (typeof parsed !== "object" || parsed === null) return undefined;
+    const out: GameRoomOptions = {};
     const startLevel = (parsed as { startLevel?: unknown }).startLevel;
     if (typeof startLevel === "number" && Number.isInteger(startLevel) && startLevel > 1) {
-      return { startLevel };
+      out.startLevel = startLevel;
     }
-    return undefined;
+    // NORMAL is the engine default, so only EASY/HARD are worth carrying (4B+).
+    const difficulty = (parsed as { difficulty?: unknown }).difficulty;
+    if (difficulty === "EASY" || difficulty === "HARD") {
+      out.difficulty = difficulty;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
   } catch {
     return undefined;
   }
