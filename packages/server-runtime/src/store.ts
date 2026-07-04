@@ -72,8 +72,12 @@ export interface RoomStore {
   recordResults(gameId: string, entries: ResultWrite[], now: Date, challenge?: ChallengePeriod): Promise<void>;
   /** Monotonic max of the highest campaign level reached by this player name. */
   saveCheckpoint(gameId: string, name: string, level: number): Promise<void>;
-  /** Persist a finished room's replay (ROADMAP 4B++), TTL'd; overwrites by roomId. */
-  saveReplay(gameId: string, roomId: string, recording: ReplayRecording): Promise<void>;
+  /** Persist a finished room's replay (ROADMAP 4B++), TTL'd; overwrites by roomId.
+   *  `ttlSeconds` overrides the default so a challenge replay outlives its period. */
+  saveReplay(gameId: string, roomId: string, recording: ReplayRecording, ttlSeconds?: number): Promise<void>;
+  /** Rank a finished challenge RUN for the ghost-race (ROADMAP 4B++): ZADD GT
+   *  roomId with the run's top human score, per (game, kind, stamp). Top = ghost. */
+  saveChallengeBest(gameId: string, kind: ChallengePeriod, stamp: string, roomId: string, score: number, ttlSeconds: number): Promise<void>;
 }
 
 export class RedisRoomStore implements RoomStore {
@@ -163,8 +167,14 @@ export class RedisRoomStore implements RoomStore {
     }
   }
 
-  public async saveReplay(gameId: string, roomId: string, recording: ReplayRecording): Promise<void> {
-    await this.redis.set(StatsKeys.replay(gameId, roomId), JSON.stringify(recording), "EX", REPLAY_TTL_SECONDS);
+  public async saveReplay(gameId: string, roomId: string, recording: ReplayRecording, ttlSeconds = REPLAY_TTL_SECONDS): Promise<void> {
+    await this.redis.set(StatsKeys.replay(gameId, roomId), JSON.stringify(recording), "EX", ttlSeconds);
+  }
+
+  public async saveChallengeBest(gameId: string, kind: ChallengePeriod, stamp: string, roomId: string, score: number, ttlSeconds: number): Promise<void> {
+    const key = StatsKeys.challengeBest(gameId, kind, stamp);
+    await this.redis.zadd(key, "GT", score, roomId);
+    await this.redis.expire(key, ttlSeconds);
   }
 }
 
@@ -227,7 +237,16 @@ export class MemoryRoomStore implements RoomStore {
 
   /** replays: replay key → recording (last write wins), for tests. */
   public replays = new Map<string, ReplayRecording>();
-  public async saveReplay(gameId: string, roomId: string, recording: ReplayRecording): Promise<void> {
+  public async saveReplay(gameId: string, roomId: string, recording: ReplayRecording, _ttlSeconds?: number): Promise<void> {
     this.replays.set(StatsKeys.replay(gameId, roomId), recording);
+  }
+
+  /** challengeBests: challengeBest key → (roomId → best score), GT semantics. */
+  public challengeBests = new Map<string, Map<string, number>>();
+  public async saveChallengeBest(gameId: string, kind: ChallengePeriod, stamp: string, roomId: string, score: number, _ttlSeconds: number): Promise<void> {
+    const key = StatsKeys.challengeBest(gameId, kind, stamp);
+    const board = this.challengeBests.get(key) ?? new Map<string, number>();
+    if (score > (board.get(roomId) ?? -Infinity)) board.set(roomId, score);
+    this.challengeBests.set(key, board);
   }
 }

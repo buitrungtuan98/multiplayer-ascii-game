@@ -12,11 +12,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AsciiRenderer } from '@ascii-game/ascii-renderer';
 import {
   Camera, ClientPrefsStore, GameSocket, InterpolationBuffer, loadSprites, SoundManager,
-  SOUND_CHANNELS, type ClientGameModule, type ClientPrefs, type JoystickEvent,
+  SOUND_CHANNELS, type ClientGameModule, type ClientPrefs, type GhostSample, type JoystickEvent,
   type RenderContext, type SoundChannel, type SoundPrefs,
 } from '@ascii-game/game-client-sdk';
-import type { BotDifficulty, GamePhase, Seat } from '@ascii-game/shared-types';
+import { replayStates } from '@ascii-game/game-engine-sdk';
+import type { BotDifficulty, GamePhase, ReplayRecording, RoomInitConfig, Seat } from '@ascii-game/shared-types';
 import { ClientRegistry } from '../games/registry.client';
+import { ReplayEngineRegistry } from '../games/registry.replay';
 import { VirtualJoystick } from './VirtualJoystick';
 
 function lobbyApiUrl(): string {
@@ -61,6 +63,29 @@ function botsFromRoster(roster: Seat[]): { difficulty: BotDifficulty }[] {
     });
 }
 
+/** Ghost-race (ROADMAP 4B++): resolve the record run's ship for the current live
+ *  frame. Interpolates the ghost's x between the two recorded ticks the live sample
+ *  straddles, reusing the SAME prev/target/tLerp as the live ships, so the ghost
+ *  glides in lockstep instead of leading and stuttering. Returns undefined (no ghost)
+ *  before PLAYING or once the live game outlives the record; the game hides the ship
+ *  itself when `alive` is false but still shows the pace score. */
+function ghostSample(
+  track: GhostSample[] | null,
+  sample: { prev: unknown; target: unknown; tLerp: number },
+): GhostSample | undefined {
+  if (!track || track.length === 0) return undefined;
+  const prev = sample.prev as { tick: number; phase: GamePhase };
+  const target = sample.target as { tick: number; phase: GamePhase };
+  if (target.phase !== 'PLAYING') return undefined;
+  const last = track.length - 1;
+  if (target.tick < 0 || target.tick > last) return undefined; // pre-start or past record end
+  const b = track[target.tick];
+  if (!b) return undefined;
+  const a = track[Math.max(0, Math.min(last, prev.tick))] ?? b;
+  const x = Math.round(a.x + ((b.x - a.x) * sample.tLerp) / 1000);
+  return { x, score: b.score, alive: b.alive };
+}
+
 const DPAD: { label: string; keys: string[]; col: number; row: number }[] = [
   { label: '↖', keys: ['w', 'a'], col: 1, row: 1 },
   { label: '↑', keys: ['w'], col: 2, row: 1 },
@@ -95,6 +120,9 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
   const sizeBoxRef = useRef<HTMLDivElement>(null);
   const spriteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clientPrefsRef = useRef<ClientPrefsStore | null>(null);
+  // Ghost-race (ROADMAP 4B++): the day's/week's record run projected to a compact
+  // {x,score,alive} track (one per realtime step), or null when there is no ghost.
+  const ghostTrackRef = useRef<GhostSample[] | null>(null);
 
   const [phase, setPhase] = useState<GamePhase | 'CONNECTING' | 'ERROR'>('CONNECTING');
   const [roster, setRoster] = useState<Seat[]>([]);
@@ -200,6 +228,42 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         socketRef.current = socket;
         socket.connect(creds.wsUrl, roomCode, creds.token);
         setReady(true);
+
+        // Ghost-race (ROADMAP 4B++): if this is a daily/weekly challenge room and the
+        // game projects a ghost, load the record run and re-simulate it into a compact
+        // track. Deferred to idle + best-effort so the ~12k-frame re-sim never blocks
+        // the live connect, first paint, or input; failures leave the game untouched.
+        if (gameModule.extractGhostTrack) {
+          const loadGhost = async () => {
+            try {
+              const roomRes = await fetch(`${lobbyApiUrl()}/api/rooms/${roomCode}`);
+              if (!roomRes.ok || cancelled) return;
+              const meta = await roomRes.json() as { challenge?: 'DAILY' | 'WEEKLY' };
+              if (meta.challenge !== 'DAILY' && meta.challenge !== 'WEEKLY') return;
+              const ghostRes = await fetch(`${lobbyApiUrl()}/api/challenge-ghost?gameId=${encodeURIComponent(creds.gameId)}&challenge=${meta.challenge}`);
+              if (!ghostRes.ok || cancelled) return; // 404 = no ghost yet → silently skip
+              const rec = await ghostRes.json() as ReplayRecording;
+              const createEngine = await ReplayEngineRegistry[creds.gameId]?.();
+              if (!createEngine || cancelled) return;
+              const cfg = gameModule.manifest.config;
+              const config: RoomInitConfig<unknown> = {
+                roomId: 'ghost', gameId: creds.gameId,
+                maxPlayers: cfg.maxPlayers, minPlayersToStart: cfg.minPlayersToStart,
+                seed: rec.seed, balance: cfg.balance, mapDimensions: cfg.mapDimensions,
+                gameOptions: rec.gameOptions,
+              };
+              const states = replayStates(createEngine, config, rec.frames);
+              if (cancelled) return;
+              const track = gameModule.extractGhostTrack!(states);
+              if (!cancelled && track.length > 0) ghostTrackRef.current = track;
+            } catch { /* ghost is best-effort — never disrupt the live game */ }
+          };
+          if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(() => { void loadGhost(); }, { timeout: 2500 });
+          } else {
+            window.setTimeout(() => { void loadGhost(); }, 400);
+          }
+        }
       } catch (e) {
         setError(String(e instanceof Error ? e.message : e));
         setPhase('ERROR');
@@ -208,6 +272,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
     return () => {
       cancelled = true;
       socketRef.current?.close();
+      ghostTrackRef.current = null; // rebuilt on remount (e.g. rematch)
     };
   }, [roomCode]);
 
@@ -252,6 +317,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
         sound: soundHandleRef.current ?? undefined,
         music: (track) => soundRef.current?.setMusic(track),
         clientPrefs: clientPrefsRef.current?.getPrefs(),
+        ghost: ghostSample(ghostTrackRef.current, sample),
       });
     };
     raf = requestAnimationFrame(loop);

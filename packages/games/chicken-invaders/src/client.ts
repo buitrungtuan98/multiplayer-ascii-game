@@ -1,10 +1,10 @@
 import type { AsciiRenderer } from "@ascii-game/ascii-renderer";
 import { LerpMath, PRNG, Vector2 } from "@ascii-game/core-math";
 import {
-  Camera, frameSpriteId, type ClientGameModule, type JoystickEvent, type RenderContext,
+  Camera, frameSpriteId, type ClientGameModule, type GhostSample, type JoystickEvent, type RenderContext,
 } from "@ascii-game/game-client-sdk";
 import type {
-  ChickenInvadersClientInput, ChickenInvadersStateV3,
+  ChickenInvadersClientInput, ChickenInvadersStateV3, ChickenPlayer,
 } from "@ascii-game/shared-types/games/chicken-invaders";
 import { chickenPos } from "./engine";
 import { bossSegments } from "./campaign";
@@ -403,6 +403,29 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
     return camera.pixelsPerUnit / 12;
   },
 
+  // Ghost-race pace marker (ROADMAP 4B++): project a re-simulated best run to the
+  // top-scoring HUMAN seat's per-step {x, score, alive}. Skips bot/co-op seats so the
+  // drawn ship matches the ranked score, resolves ONE stable id from the final frame
+  // (a co-op teammate's mid-run SYS_LEAVE reshuffles players[], so index-0 would jump),
+  // and marks a step hidden when that ship is dead or absent. Cosmetic only.
+  extractGhostTrack(states: ChickenInvadersStateV3[]): GhostSample[] {
+    if (states.length === 0) return [];
+    const last = states[states.length - 1];
+    const humanIds = new Set(last.seats.filter(s => s.kind === "HUMAN").map(s => s.playerId));
+    let ghostId = "";
+    let best = -1;
+    for (const p of last.players) {
+      if (humanIds.has(p.playerId) && p.score > best) { best = p.score; ghostId = p.playerId; }
+    }
+    if (!ghostId) return []; // no human in the recording → no ghost
+    return states.map(s => {
+      const g = s.players.find((p: ChickenPlayer) => p.playerId === ghostId);
+      return g
+        ? { x: g.x, score: g.score, alive: g.lives > 0 }
+        : { x: 0, score: 0, alive: false };
+    });
+  },
+
   createCamera(canvasWidth: number, canvasHeight: number): Camera {
     // 80×50 map: contain-fit (whole field visible — it was clipped ~80px/side under
     // the old fit-by-height at 800×600), centered on both axes so letterbox is even.
@@ -572,6 +595,19 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
       ctx2d.fillText(name.substring(0, 12), tmp.x - 15 * P, tmp.y + 24 * P);
     }
 
+    // Ghost-race pace marker (ROADMAP 4B++): the day's/week's record ship, drawn
+    // translucent purple at its shell-interpolated x. A time-trial-style pacer (where
+    // the record holder was), not a same-enemies race — purely cosmetic overlay.
+    if (rc.ghost && rc.ghost.alive) {
+      camera.toScreen(rc.ghost.x, BAL.shipYFixed, tmp);
+      ctx2d.globalAlpha = 0.4;
+      renderer.drawSprite("SHIP_GHOST", tmp.x - 15 * P, tmp.y);
+      ctx2d.globalAlpha = 1;
+      ctx2d.fillStyle = "#AA88FF";
+      ctx2d.font = `${hud(9)}px "JetBrains Mono"`;
+      ctx2d.fillText("KỶ LỤC", tmp.x - 13 * P, tmp.y - 10 * P);
+    }
+
     // Explosion particles ride inside the shake, then restore before the HUD; the
     // full-screen hit/boss flash tints the world underneath the HUD.
     drawParticles(rc);
@@ -599,6 +635,16 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
         `ĐIỂM ${me.score}  MẠNG ${"♥".repeat(Math.max(0, me.lives))}  ${me.weaponType} C${me.weaponLevel}  TÊN LỬA ${me.missiles}${shield}`,
         20, line2,
       );
+      // Ghost-race pace readout (4B++): the record's score at this moment, top-right,
+      // green ▲ when you're ahead, purple ▼ when behind. Shown whenever a ghost exists.
+      if (rc.ghost) {
+        const ahead = me.score >= rc.ghost.score;
+        ctx2d.font = `${hud(11)}px "JetBrains Mono"`;
+        ctx2d.fillStyle = ahead ? "#33FF33" : "#AA88FF";
+        ctx2d.textAlign = "right";
+        ctx2d.fillText(`KỶ LỤC ${rc.ghost.score} ${ahead ? "▲" : "▼"}`, ctx2d.canvas.width - 20, hud(14) + 8);
+        ctx2d.textAlign = "left";
+      }
       // Overheat gauge (green→yellow→red; flashes while locked). Inert until 4B-7.
       const locked = me.overheatUntil > target.tick;
       const heat = Math.max(0, Math.min(1000, me.heat)) / 1000;

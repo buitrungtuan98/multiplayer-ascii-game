@@ -88,6 +88,17 @@ describe("MemoryRoomStore stats semantics (mirror of Redis ZADD GT / monotonic S
     expect(store.boards.get(StatsKeys.challenge("g1", "DAILY", stamps.day))!.get("lan")).toBeUndefined();
   });
 
+  test("saveChallengeBest keeps each room's best score, GT semantics (4B++ ghost)", async () => {
+    const store = new MemoryRoomStore();
+    const stamp = "2026-07-04";
+    await store.saveChallengeBest("g1", "DAILY", stamp, "ROOMA", 500, 172800);
+    await store.saveChallengeBest("g1", "DAILY", stamp, "ROOMA", 300, 172800); // lower → ignored
+    await store.saveChallengeBest("g1", "DAILY", stamp, "ROOMB", 900, 172800);
+    const board = store.challengeBests.get(StatsKeys.challengeBest("g1", "DAILY", stamp))!;
+    expect(board.get("ROOMA")).toBe(500);
+    expect(board.get("ROOMB")).toBe(900); // ROOMB is the top → the ghost
+  });
+
   test("saveCheckpoint is monotonic and ignores garbage", async () => {
     const store = new MemoryRoomStore();
     await store.saveCheckpoint("g1", "Bao", 5);
@@ -248,5 +259,29 @@ describe("runtime stats threading (ROADMAP 4B-1/4B-2)", () => {
     const states = replayStates((c) => new StubEngine(c), config, recording.frames);
     expect(states.length).toBe(3); // three realtime steps recorded
     expect(canonicalSerialize(states[states.length - 1])).toBe(liveFinal);
+  });
+
+  test("a challenge room's FINISH ranks the run for the ghost-race (4B++)", async () => {
+    const store = new MemoryRoomStore();
+    store.metas.set("R1", {
+      gameId: "statstub", seed: 7, hostId: "p1", hostName: "Chi",
+      visibility: "PUBLIC", maxPlayers: 4, bots: [],
+      gameOptions: { challenge: "DAILY" },
+    });
+    const rt = new GameRuntime(makeStatsModule(), store, log, { autoTick: false });
+    const room = (await rt.getOrCreateRoom("R1"))!;
+    room.join("p1", "Chi", new NullSocket());
+    room.handleFrame("p1", JSON.stringify({ t: "START" }));
+    room.handleFrame("p1", JSON.stringify({ t: "INPUT", d: { type: "WIN" } }));
+    room.stepRealtime(); // reduce → score 700 → FINISHED → recordResults + persistReplay
+    expect(room.state.phase).toBe("FINISHED");
+    await new Promise(r => setTimeout(r, 5));
+    rt.stop();
+
+    const stamps = periodStamps(new Date());
+    const best = store.challengeBests.get(StatsKeys.challengeBest("statstub", "DAILY", stamps.day))!;
+    expect(best).toBeDefined();
+    expect(best.get("R1")).toBe(700);                 // this room ranked with its top score
+    expect(store.replays.has(StatsKeys.replay("statstub", "R1"))).toBe(true); // ghost's replay persisted
   });
 });

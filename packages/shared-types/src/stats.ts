@@ -86,6 +86,11 @@ export const StatsKeys = {
    *  challenge runs rank only against each other. `kind` = 'DAILY' | 'WEEKLY'. */
   challenge: (gameId: string, kind: string, stamp: string): string =>
     `cl:${gameId}:${kind.charAt(0).toLowerCase()}:${stamp}`,
+  /** Best challenge RUN pointer (ROADMAP 4B++ ghost-race): ZSET member=roomId
+   *  score=run's top human score, per (game, kind, stamp). The top member's replay
+   *  is the day's/week's pace ghost. Distinct from `challenge` (per-name board). */
+  challengeBest: (gameId: string, kind: string, stamp: string): string =>
+    `clb:${gameId}:${kind.charAt(0).toLowerCase()}:${stamp}`,
   /** Highest campaign level reached by this (normalized) player name. */
   checkpoint: (gameId: string, name: string): string =>
     `cp:${gameId}:${normalizeStatsName(name)}`,

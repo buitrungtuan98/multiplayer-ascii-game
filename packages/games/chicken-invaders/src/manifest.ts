@@ -214,6 +214,7 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
   sprites: {
     SHIP: { text: "/-A-\\", color: "#33FFFF" },
     SHIP_RESPAWN: { text: "/-A-\\", color: "#555555" },
+    SHIP_GHOST: { text: "/-A-\\", color: "#AA88FF" }, // ghost-race pace marker (4B++)
     // Enemy kinds — all ASCII aliens (GRUNT/SWARM/TANK/DIVER/SHOOTER/PHANTOM).
     CHICKEN: { text: "/oo\\\n\\--/", color: "#66FF66", frames: ["/oo\\\n\\--/", "\\oo/\n/--\\"] }, // GRUNT alien
     SWARM: { text: ".oo.", color: "#AAFF33", frames: [".oo.", "'oo'"] },

@@ -84,6 +84,13 @@ async function getPublicRooms(gameId: string): Promise<RoomMetadata[]> {
 }
 
 function publicRoomView(data: Record<string, string>) {
+  // Surface the challenge kind (4B++ ghost-race) so the game shell can fetch the
+  // day's/week's pace ghost. Parsed defensively from the stored gameOptions JSON.
+  let challenge: "DAILY" | "WEEKLY" | undefined;
+  try {
+    const o = data.gameOptions ? JSON.parse(data.gameOptions) as { challenge?: unknown } : null;
+    if (o && (o.challenge === "DAILY" || o.challenge === "WEEKLY")) challenge = o.challenge;
+  } catch { /* corrupt gameOptions → no challenge */ }
   return {
     id: data.id,
     gameId: data.gameId,
@@ -93,6 +100,7 @@ function publicRoomView(data: Record<string, string>) {
     botCount: parseInt(data.botCount || "0", 10),
     status: data.status,
     visibility: data.visibility,
+    ...(challenge ? { challenge } : {}),
   };
 }
 
@@ -190,6 +198,23 @@ serve<{ gameId: string | null }>({
       const raw = await redis.get(StatsKeys.replay(gameId, roomId));
       if (!raw) return json({ error: "Replay not found" }, req, 404);
       return new Response(raw, { headers: { ...corsHeaders(req), "Content-Type": "application/json" } });
+    }
+
+    // GET /api/challenge-ghost?gameId=…&challenge=DAILY|WEEKLY — the day's/week's
+    // pace-ghost replay (ROADMAP 4B++): the top challenge RUN whose replay is still
+    // live. Walk a few of the best in case the very top's replay has expired/evicted.
+    if (url.pathname === "/api/challenge-ghost" && req.method === "GET") {
+      const gameId = url.searchParams.get("gameId") || "";
+      const challenge = url.searchParams.get("challenge") || "";
+      if (!ManifestRegistry[gameId]) return json({ error: "Invalid gameId" }, req, 400);
+      if (challenge !== "DAILY" && challenge !== "WEEKLY") return json({ error: "Invalid challenge" }, req, 400);
+      const stamp = periodStamps(new Date())[challenge === "DAILY" ? "day" : "week"];
+      const roomIds = await redis.zrevrange(StatsKeys.challengeBest(gameId, challenge, stamp), 0, 4);
+      for (const roomId of roomIds) {
+        const raw = await redis.get(StatsKeys.replay(gameId, roomId));
+        if (raw) return new Response(raw, { headers: { ...corsHeaders(req), "Content-Type": "application/json" } });
+      }
+      return json({ error: "No ghost yet" }, req, 404);
     }
 
     // GET /api/checkpoint?gameId=…&name=… — highest level this player name

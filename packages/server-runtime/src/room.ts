@@ -4,7 +4,7 @@ import type {
   BaseGameState, BaseInput, BotDifficulty, GamePhase, IBotController,
   ReplayFrame, ReplayRecording, RoomInitConfig, ServerFrame, SysInput,
 } from "@ascii-game/shared-types";
-import { MAX_REPLAY_FRAMES } from "@ascii-game/shared-types";
+import { LEADERBOARD_TTL_SECONDS, MAX_REPLAY_FRAMES, periodStamps } from "@ascii-game/shared-types";
 import { ClientFrameSchema } from "@ascii-game/shared-types/schemas/protocol";
 import type { Logger } from "./logger";
 import { TokenBucket } from "./rate-limit";
@@ -412,7 +412,13 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
       finalTick: this.tick,
       ...(this.replayTruncated ? { truncated: true } : {}),
     };
-    this.store.saveReplay(this.config.gameId, this.roomId, recording)
+    // Challenge replays must outlive the weekly board (8d) so the ghost pointer
+    // never dangles; ordinary replays keep the default TTL.
+    const challenge = this.config.gameOptions?.challenge;
+    const ttl = challenge
+      ? LEADERBOARD_TTL_SECONDS[challenge === "DAILY" ? "day" : "week"]
+      : undefined;
+    this.store.saveReplay(this.config.gameId, this.roomId, recording, ttl)
       .catch(e => this.log.error("store saveReplay failed", { roomId: this.roomId, error: String(e) }));
   }
 
@@ -437,8 +443,19 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
       .filter(r => r.score > 0 && humanNames.has(r.playerId))
       .map(r => ({ name: humanNames.get(r.playerId)!, score: r.score }));
     if (scores.length > 0) {
-      this.store.recordResults(this.config.gameId, scores, new Date(this.opts.now()), this.config.gameOptions?.challenge)
+      const now = new Date(this.opts.now());
+      this.store.recordResults(this.config.gameId, scores, now, this.config.gameOptions?.challenge)
         .catch(e => this.log.error("store recordResults failed", { roomId: this.roomId, error: String(e) }));
+      // Ghost-race (4B++): rank THIS run for the day's/week's pace ghost by its top
+      // human score, keyed by roomId (its replay is the ghost). Only challenge rooms.
+      const challenge = this.config.gameOptions?.challenge;
+      if (challenge) {
+        const stamp = periodStamps(now)[challenge === "DAILY" ? "day" : "week"];
+        const maxScore = Math.max(...scores.map(s => s.score));
+        const ttl = LEADERBOARD_TTL_SECONDS[challenge === "DAILY" ? "day" : "week"];
+        this.store.saveChallengeBest(this.config.gameId, challenge, stamp, this.roomId, maxScore, ttl)
+          .catch(e => this.log.error("store saveChallengeBest failed", { roomId: this.roomId, error: String(e) }));
+      }
     }
     for (const r of results) {
       const name = humanNames.get(r.playerId);
