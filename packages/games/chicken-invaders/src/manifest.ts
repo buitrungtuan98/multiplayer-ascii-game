@@ -84,6 +84,9 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
     },
     seedPolicy: "RANDOM_PER_ROOM",
     persistence: "EPHEMERAL",
+    // Held-state inputs send ~2–4 frames per gesture, but gesture storms (rapid
+    // dir flicks + MOVE_TO + missile taps) need headroom over the 5/s default.
+    inputPolicy: { ratePerSecond: 10, burst: 20 },
   },
   docs: {
     description:

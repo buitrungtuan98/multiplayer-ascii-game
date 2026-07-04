@@ -4,7 +4,7 @@ import {
   Camera, frameSpriteId, type ClientGameModule, type RenderContext,
 } from "@ascii-game/game-client-sdk";
 import type {
-  ChickenInvadersClientInput, ChickenInvadersStateV2,
+  ChickenInvadersClientInput, ChickenInvadersStateV3,
 } from "@ascii-game/shared-types/games/chicken-invaders";
 import { chickenPos } from "./engine";
 import { manifest } from "./manifest";
@@ -13,7 +13,7 @@ const tmp = new Vector2();
 const MAP = manifest.config.mapDimensions!;
 const BAL = manifest.config.balance;
 
-export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV2, ChickenInvadersClientInput> = {
+export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, ChickenInvadersClientInput> = {
   manifest,
   touchControls: {
     dpad: true, // only left/right map to inputs; up/down are no-ops here
@@ -30,7 +30,7 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV2, Chi
     renderer.clearBackground(); // deep space
   },
 
-  renderFrame(rc: RenderContext<ChickenInvadersStateV2>): void {
+  renderFrame(rc: RenderContext<ChickenInvadersStateV3>): void {
     const { renderer, ctx2d, target, camera, timeMs, localPlayerId } = rc;
     const width = ctx2d.canvas.width;
 

@@ -11,7 +11,7 @@ import type {
   RoomInitConfig, Seat,
 } from "@ascii-game/shared-types";
 import type {
-  ChickenInvadersBalance, ChickenInvadersClientInput, ChickenInvadersStateV2,
+  ChickenInvadersBalance, ChickenInvadersClientInput, ChickenInvadersStateV3,
 } from "@ascii-game/shared-types/games/chicken-invaders";
 import { chickenPos } from "./engine";
 import { manifest } from "./manifest";
@@ -26,7 +26,7 @@ export function createChickenBot(
   seat: Seat,
   difficulty: BotDifficulty,
   config: RoomInitConfig<ChickenInvadersBalance>,
-): IBotController<ChickenInvadersStateV2, ChickenInvadersClientInput> {
+): IBotController<ChickenInvadersStateV3, ChickenInvadersClientInput> {
   const profile: BotDifficultyProfile =
     manifest.config.botSupport?.profiles[difficulty]
     ?? manifest.config.botSupport!.profiles.EASY!;
@@ -37,7 +37,7 @@ export function createChickenBot(
   return {
     seatId: seat.seatId,
     playerId: seat.playerId,
-    onTick(state: ChickenInvadersStateV2, tick: number, prng: DeterministicRng): ChickenInvadersClientInput[] {
+    onTick(state: ChickenInvadersStateV3, tick: number, prng: DeterministicRng): ChickenInvadersClientInput[] {
       if (state.phase !== "PLAYING") return [];
       if ((tick + stagger) % profile.reactionDelayTicks !== 0) return [];
       const me = state.players.find(p => p.playerId === seat.playerId);

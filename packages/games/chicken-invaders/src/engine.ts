@@ -2,7 +2,7 @@ import type { PRNG } from "@ascii-game/core-math";
 import { BaseGameEngine, type ServerGameModule } from "@ascii-game/game-engine-sdk";
 import type { BaseGameState, PlayerMetadata, RoomInitConfig, Seat } from "@ascii-game/shared-types";
 import type {
-  ChickenInvadersBalance, ChickenInvadersClientInput, ChickenInvadersStateV2,
+  ChickenInvadersBalance, ChickenInvadersClientInput, ChickenInvadersStateV3,
   ChickenPlayer, ChickenSlot, ChickenWave,
 } from "@ascii-game/shared-types/games/chicken-invaders";
 import { ChickenInvadersInputSchema } from "@ascii-game/shared-types/schemas/chicken-invaders";
@@ -10,8 +10,18 @@ import { createChickenBot } from "./bot";
 import { manifest } from "./manifest";
 
 type Balance = ChickenInvadersBalance;
-type State = ChickenInvadersStateV2;
+type State = ChickenInvadersStateV3;
 type Input = ChickenInvadersClientInput;
+
+/** Cheap 32-bit avalanche combine (no PRNG stream consumption): seeds the boss
+ *  segment-destruction order from (room seed, level). Always ≥ 1. */
+export function hash32(a: number, b: number): number {
+  let h = (a ^ Math.imul(b, 2654435761)) >>> 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 2246822519) >>> 0;
+  h ^= h >>> 13;
+  return (h % 2147483646) + 1;
+}
 
 // Integer sine table, ×1000, 60 entries (6° steps) — the determinism policy bans
 // Math.sin in engines (STANDARDS §3); a wheel orbit needs only this resolution.
@@ -92,11 +102,18 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
   protected initState(_rng: PRNG): Omit<State, keyof BaseGameState> {
     return {
       players: [],
-      wave: { index: 0, patternId: PATTERN.SWAY, phaseTick: 0, chickens: [], diveChickenId: -1, graceUntilTick: 0 },
+      wave: {
+        index: 0, mode: "FORMATION", patternId: PATTERN.SWAY, phaseTick: 0,
+        speedPermille: 1000, hpScalePermille: 1000,
+        chickens: [], diveChickenId: -1, graceUntilTick: 0, endTick: 0,
+      },
       boss: null,
       playerShots: [],
       eggs: [],
       drops: [],
+      meteors: [],
+      arcs: [],
+      outcome: null,
       nextEntityId: 1,
     };
   }
@@ -107,10 +124,18 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
       x: Math.floor(this.map.x / 2) + (seat.seatId - 1) * 5000,
       lives: this.balance.livesStart,
       score: 0,
+      weaponType: "BLASTER",
       weaponLevel: 1,
       missiles: 1,
+      food: 0,
       fireCooldownUntil: 0,
       respawnUntil: 0,
+      shieldUntil: 0,
+      heat: 0,
+      overheatUntil: 0,
+      heldDir: 0,
+      moveTargetX: -1,
+      autoFire: false,
     });
   }
 
@@ -132,17 +157,43 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     const bal = this.balance;
     const map = this.map;
 
-    // 1) Player inputs.
+    // 1) Player inputs. MOVE is the legacy one-step nudge; MOVE_DIR/MOVE_TO set
+    //    held intent that step 1.5 applies every tick (ROADMAP 4B-5).
     for (const input of inputs) {
       const me = state.players.find(p => p.playerId === input.playerId);
       if (!me || me.lives <= 0) continue;
       if (input.type === "MOVE") {
         me.x = Math.max(0, Math.min(map.x, me.x + input.dx * bal.shipSpeedFixed));
+      } else if (input.type === "MOVE_DIR") {
+        me.heldDir = input.dir;
+        me.moveTargetX = -1; // keyboard intent overrides a stale pointer target
+      } else if (input.type === "MOVE_TO") {
+        me.moveTargetX = Math.max(0, Math.min(map.x, input.x));
       } else if (input.type === "FIRE") {
         this.performFire(state, me, tick);
+      } else if (input.type === "SET_AUTOFIRE") {
+        me.autoFire = input.on; // step 1.5 fires this same tick when ready
       } else if (input.type === "USE_MISSILE") {
         this.performMissile(state, me);
       }
+    }
+
+    // 1.5) Held intent: movement and autofire apply every tick while the seat is
+    //      actually connected — a dropped connection must not leave a ship
+    //      drifting and firing through its 30 s disconnect grace.
+    for (const p of state.players) {
+      if (p.lives <= 0) continue;
+      const seat = state.seats.find(s => s.playerId === p.playerId);
+      if (seat && seat.connected === false) continue;
+      if (p.heldDir !== 0) {
+        p.x = Math.max(0, Math.min(map.x, p.x + p.heldDir * bal.shipSpeedFixed));
+      } else if (p.moveTargetX >= 0) {
+        const d = p.moveTargetX - p.x;
+        if (Math.abs(d) <= bal.shipSpeedFixed) p.x = p.moveTargetX;
+        else p.x += d > 0 ? bal.shipSpeedFixed : -bal.shipSpeedFixed;
+        p.x = Math.max(0, Math.min(map.x, p.x));
+      }
+      if (p.autoFire) this.performFire(state, p, tick);
     }
 
     // 2) Wave lifecycle: grace → next wave; the formation clock advances.
@@ -312,6 +363,12 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
           p.lives--;
           p.weaponLevel = Math.max(1, p.weaponLevel - 1) as ChickenPlayer["weaponLevel"];
           p.respawnUntil = tick + bal.respawnTicks;
+          if (p.lives <= 0) {
+            // Final death → spectator: held intent must not survive the ship.
+            p.heldDir = 0;
+            p.moveTargetX = -1;
+            p.autoFire = false;
+          }
           break;
         }
       }
@@ -354,31 +411,45 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
 
   private spawnWave(state: State, index: number, rng: PRNG): void {
     const bal = this.balance;
+    const isBoss = index > 0 && index % bal.bossEveryNWaves === 0;
     state.wave = {
       index,
+      mode: isBoss ? "MAIN_BOSS" : "FORMATION",
       patternId: rng.rangeFixed(0, 2),
       phaseTick: 0,
+      speedPermille: 1000,
+      hpScalePermille: 1000,
       chickens: [],
       diveChickenId: -1,
       graceUntilTick: 0,
+      endTick: 0,
     };
-    if (index > 0 && index % bal.bossEveryNWaves === 0) {
+    if (isBoss) {
       const bossIndex = Math.floor(index / bal.bossEveryNWaves) - 1;
       const hp = bal.bossBaseHp + bossIndex * bal.bossHpPerBoss;
-      state.boss = { hp, maxHp: hp, x: Math.floor(this.map.x / 2), y: bal.bossYFixed, phase: 0 };
+      state.boss = {
+        kind: "MAIN", hp, maxHp: hp,
+        x: Math.floor(this.map.x / 2), y: bal.bossYFixed, phase: 0,
+        speedPermille: 1000, nextFireTick: 0, burstLeft: 0,
+        segSeed: hash32(this.config.seed, index),
+      };
       return;
     }
     const hp = bal.chickenBaseHp + (index - 1) * bal.chickenHpPerWave;
     for (let row = 0; row < bal.formationRows; row++) {
       for (let col = 0; col < bal.formationCols; col++) {
-        state.wave.chickens.push({ id: state.nextEntityId++, slotCol: col, slotRow: row, hp });
+        state.wave.chickens.push({ id: state.nextEntityId++, slotCol: col, slotRow: row, hp, k: 0 });
       }
     }
   }
 
-  /** Endless waves; shared defeat when every player is out of lives (design §3). */
+  /** Shared defeat when every player is out of lives; the campaign's VICTORY is
+   *  set by reduce (4B-6). `??=` lets a same-tick VICTORY win the race. */
   protected isGameOver(state: State): boolean {
-    return state.players.length > 0 && state.players.every(p => p.lives <= 0);
+    if (state.players.length > 0 && state.players.every(p => p.lives <= 0)) {
+      state.outcome ??= "DEFEAT";
+    }
+    return state.outcome !== null;
   }
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { runGolden } from "@ascii-game/game-engine-sdk";
 import type { RoomInitConfig, SysInput } from "@ascii-game/shared-types";
 import type {
-  ChickenInvadersBalance, ChickenInvadersClientInput, ChickenInvadersStateV2,
+  ChickenInvadersBalance, ChickenInvadersClientInput, ChickenInvadersStateV3,
 } from "@ascii-game/shared-types/games/chicken-invaders";
 import {
   ChickenInvadersEngine, chickenInvadersServer, chickenPos, diveOffset, formationOrigin, PATTERN,
@@ -25,7 +25,7 @@ const start: SysInput = { type: "SYS_START", playerId: "p1" };
 const move = (p: string, dx: -1 | 0 | 1): ChickenInvadersClientInput => ({ type: "MOVE", playerId: p, dx });
 const fire = (p: string): ChickenInvadersClientInput => ({ type: "FIRE", playerId: p });
 
-function playingState(): { engine: ChickenInvadersEngine; state: ChickenInvadersStateV2 } {
+function playingState(): { engine: ChickenInvadersEngine; state: ChickenInvadersStateV3 } {
   const engine = new ChickenInvadersEngine(CONFIG);
   let state = engine.initialize();
   state = engine.update(state, [join("p1"), start], 0);
@@ -63,8 +63,12 @@ describe("formation patterns (pure integer functions — design §2)", () => {
   });
 
   test("identical inputs give identical positions (derived, no drift)", () => {
-    const slot = { id: 5, slotCol: 3, slotRow: 1, hp: 2000 };
-    const wave = { index: 1, patternId: PATTERN.WHEEL, phaseTick: 123, chickens: [slot], diveChickenId: -1, graceUntilTick: 0 };
+    const slot = { id: 5, slotCol: 3, slotRow: 1, hp: 2000, k: 0 };
+    const wave = {
+      index: 1, mode: "FORMATION" as const, patternId: PATTERN.WHEEL, phaseTick: 123,
+      speedPermille: 1000, hpScalePermille: 1000,
+      chickens: [slot], diveChickenId: -1, graceUntilTick: 0, endTick: 0,
+    };
     expect(chickenPos(slot, wave, BAL, MAP)).toEqual(chickenPos(slot, wave, BAL, MAP));
   });
 });
@@ -94,7 +98,7 @@ describe("ChickenInvadersEngine", () => {
   test("shots kill chickens: score and formation shrink", () => {
     const { engine, state } = playingState();
     const me = state.players[0];
-    state.wave.chickens = [{ id: 999, slotCol: 0, slotRow: 0, hp: BAL.shotDamage }]; // 1 shot kills
+    state.wave.chickens = [{ id: 999, slotCol: 0, slotRow: 0, hp: BAL.shotDamage, k: 0 }]; // 1 shot kills
     const pos = chickenPos(state.wave.chickens[0], state.wave, BAL, MAP);
     me.x = pos.x;
 
@@ -178,6 +182,83 @@ describe("ChickenInvadersEngine", () => {
   });
 });
 
+describe("held-state input model (ROADMAP 4B-5)", () => {
+  test("MOVE_DIR applies shipSpeed every tick until released; release stops exactly", () => {
+    const { engine, state } = playingState();
+    const x0 = state.players[0].x;
+    let s = engine.update(state, [{ type: "MOVE_DIR", playerId: "p1", dir: 1 }], 1);
+    for (let t = 2; t <= 5; t++) s = engine.update(s, [], t);
+    expect(s.players[0].x).toBe(x0 + 5 * BAL.shipSpeedFixed); // ticks 1..5 all moved
+    s = engine.update(s, [{ type: "MOVE_DIR", playerId: "p1", dir: 0 }], 6);
+    const xStop = s.players[0].x;
+    s = engine.update(s, [], 7);
+    expect(s.players[0].x).toBe(xStop);
+  });
+
+  test("MOVE_TO walks to the target, clamps overshoot, and yields to MOVE_DIR", () => {
+    const { engine, state } = playingState();
+    const me = state.players[0];
+    me.x = 10000;
+    const target = 10000 + 2 * BAL.shipSpeedFixed + 700; // arrives on the 3rd tick, partial step
+    let s = engine.update(state, [{ type: "MOVE_TO", playerId: "p1", x: target }], 1);
+    s = engine.update(s, [], 2);
+    expect(s.players[0].x).toBe(10000 + 2 * BAL.shipSpeedFixed);
+    s = engine.update(s, [], 3);
+    expect(s.players[0].x).toBe(target); // exact arrival, no oscillation
+    s = engine.update(s, [], 4);
+    expect(s.players[0].x).toBe(target);
+
+    // Keyboard intent overrides the pointer target.
+    s = engine.update(s, [{ type: "MOVE_DIR", playerId: "p1", dir: -1 }], 5);
+    expect(s.players[0].moveTargetX).toBe(-1);
+    expect(s.players[0].x).toBe(target - BAL.shipSpeedFixed);
+  });
+
+  test("SET_AUTOFIRE fires on its own tick, then on every cooldown boundary; off stops", () => {
+    const { engine, state } = playingState();
+    state.wave.chickens = []; // keep shots alive and countable
+    let s = engine.update(state, [{ type: "SET_AUTOFIRE", playerId: "p1", on: true }], 1);
+    expect(s.playerShots.length).toBe(1); // same-tick first shot
+    const cd = BAL.fireCooldownTicks[0];
+    for (let t = 2; t <= 1 + cd; t++) s = engine.update(s, [], t);
+    expect(s.playerShots.length).toBe(2); // second volley exactly at cooldown expiry
+    s = engine.update(s, [{ type: "SET_AUTOFIRE", playerId: "p1", on: false }], 2 + cd);
+    // Live shots get culled off-screen, so count creations via entity ids instead.
+    const idAfterOff = s.nextEntityId;
+    for (let t = 3 + cd; t < 20 + cd; t++) s = engine.update(s, [], t);
+    expect(s.nextEntityId).toBe(idAfterOff); // nothing new after off
+  });
+
+  test("final death clears held movement and autofire", () => {
+    const { engine, state } = playingState();
+    const me = state.players[0];
+    me.lives = 1;
+    me.heldDir = 1;
+    me.autoFire = true;
+    state.wave.chickens = [];
+    state.eggs.push({ id: 1, x: me.x + BAL.shipSpeedFixed, y: BAL.shipYFixed - BAL.eggFallSpeedFixed });
+    const s = engine.update(state, [], 1);
+    expect(s.players[0].lives).toBe(0);
+    expect(s.players[0].heldDir).toBe(0);
+    expect(s.players[0].autoFire).toBe(false);
+    expect(s.players[0].moveTargetX).toBe(-1);
+  });
+
+  test("a disconnected seat's held intent is gated (no drift through the grace window)", () => {
+    const { engine, state } = playingState();
+    const me = state.players[0];
+    let s = engine.update(state, [{ type: "MOVE_DIR", playerId: "p1", dir: 1 }], 1);
+    const x1 = s.players[0].x;
+    s.seats.find(se => se.playerId === "p1")!.connected = false; // what Room.disconnect does
+    s = engine.update(s, [], 2);
+    expect(s.players[0].x).toBe(x1); // held, but not applied while disconnected
+    s.seats.find(se => se.playerId === "p1")!.connected = true;
+    s = engine.update(s, [], 3);
+    expect(s.players[0].x).toBe(x1 + BAL.shipSpeedFixed); // resumes on reconnect
+    expect(me).toBeDefined();
+  });
+});
+
 describe("golden master", () => {
   const script = {
     totalTicks: 400,
@@ -191,7 +272,11 @@ describe("golden master", () => {
     },
   };
 
-  const PINNED_HASH = 2312572947; // pinned at the title's first release (2c)
+  // Re-pinned for V3 (ROADMAP 4B-5): held-state input fields + campaign/boss/
+  // outcome state additions changed the serialized shape (hash covers the full
+  // state). The scripted MOVE/FIRE behavior itself is tick-identical — the
+  // behavior suites above prove it. Previous pin (2c): 2312572947.
+  const PINNED_HASH = 1025261457;
 
   test("pinned hash, double-run, snapshot round-trip", () => {
     const r = runGolden((c) => new ChickenInvadersEngine(c), CONFIG, script);
