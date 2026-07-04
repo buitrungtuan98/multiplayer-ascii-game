@@ -125,6 +125,17 @@ Goal: each title becomes a *complete* game on the foundation. Universal acceptan
 
 **4B exit criteria:** one full session on a phone (joystick, auto-fire, readable HUD) and one on desktop (mouse-follow + hold-to-fire) from level 1 through a segmented boss; the finished score appears on the day/week/month boards; the catalog self-sorts by plays; a returning player (same name) can start from their unlocked level — all with zero browser storage and zero new services.
 
+### 4B+ — ASCII Shooter client polish (game-feel, prediction, bigger screen)
+
+> **Status: Implemented (2026-07-04).** A **client-only** polish pass on the shipped 4B game — the deterministic engine, golden hash (`1919520767`), and 10k-tick simulator are untouched; the other four games render byte-identically. Each item landed green through the full gate (typecheck/lint/test/build + `docgen --check`) and was verified live in Chromium (see [designs/chicken-invaders.md §12](./designs/chicken-invaders.md)). Details there; summary:
+
+| # | Item | What landed |
+|---|---|---|
+| 4B+-1 | **Bigger, crisper, responsive canvas** | Per-game opt-in (`ClientGameModule.responsiveCanvas` + `spriteScale`): the shell sizes the buffer to the viewport × `min(dpr,2)` (≤2600/side), contain-fits the field (fixes the old ~80px/side clip), and rebuilds camera/renderer/sprites on resize/rotation/DPR. Verified laptop/wide/retina/iPhone(portrait+landscape)/iPad — fills the screen, HiDPI-crisp, no horizontal scroll. |
+| 4B+-2 | **Client-side prediction** | 0-latency local-ship input via dead-reckoning (`predict.ts`, unit-tested bit-identical to the engine step) + error-smoothing reconciliation; toggle in ⚙. No engine/tick/bandwidth change. Verified under injected 150ms×2 latency: predicted x leads the server by ~1 RTT then reconciles with no rubber-band. |
+| 4B+-3 | **Juice / game-feel** | Screen shake, ASCII explosion particles, floating score, combo meter, hit/boss flash, muzzle flash — immediate-mode from the prev/target diff, using a client PRNG + unit-vector table (no banned `Math.sin/random`). |
+| 4B+-4 | **Accessibility + haptics** | `clientPrefs` seam (sessionStorage): prediction / reduce-motion (OS-seeded, gates juice) / show-hitbox toggles; mobile `navigator.vibrate` haptics on hits. |
+
 ### 4C — proposed, not committed
 
 Accounts & durable persistence (cross-restart leaderboards), PWA/offline shell — gated on real players and the 2g/2f measurement triggers above.
@@ -169,4 +180,6 @@ Accounts & durable persistence (cross-restart leaderboards), PWA/offline shell �
 | 2026-07-04 | **Per-room options thread as ONE Redis hash field `gameOptions` (JSON) → typed `RoomInitConfig.gameOptions`** — never a new scalar hash field per option. | 4B-1; bounds meta growth. |
 | 2026-07-04 | **Held-state inputs for realtime ships** (`MOVE_DIR`/`MOVE_TO`/`SET_AUTOFIRE`): fixes the silent rate-limit drop of OS key-repeat at the root and makes mobile auto-fire cost ~2 frames per gesture. Per-game input budgets via `GameConfig.inputPolicy`. | 4B-4/4B-5; defect analysis in the planning session. |
 | 2026-07-04 | **Audio = vendored ZzFX/ZzFXM** (procedural chiptune, MIT, ~3 KB, zero asset files, zero CDN — CSP/offline-safe). Howler.js deferred until real recorded music is wanted. | 4B-8. |
+| 2026-07-04 | **4B+ client polish is CLIENT-ONLY:** responsive/DPR canvas (per-game opt-in via `ClientGameModule`), client-side prediction (toggle), juice, and accessibility toggles all live in the shell/client. The engine, golden hash, and 10k-tick simulator are untouched, and the other four games render byte-identically (a `display:contents` wrapper keeps the shared `<canvas>` stable so its 2D context never detaches). | ROADMAP 4B+; [designs/chicken-invaders.md §12](./designs/chicken-invaders.md). |
+| 2026-07-04 | **Prediction reconciles by error-smoothing, not input replay:** inputs carry no sequence/ack, so the client dead-reckons the local ship from its own intent and blends toward the authoritative x each STATE (hard-snap on respawn/teleport/large divergence). Verified 0-latency under injected RTT. | 4B+-2; prediction design pass. |
 | *open* | 2h: lockstep vs server-authoritative. | Recommendation: Option A for RTS, server-authoritative for the rest — only with an owner and after Phase-1 telemetry. |

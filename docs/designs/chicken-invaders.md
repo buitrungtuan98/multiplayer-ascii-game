@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | **Implemented** (ROADMAP 4B). Display-only rename of the former "Chicken Invaders" title — the `gameId`, package, routing, topology, and Redis keys stay `chicken-invaders` (rename blast-radius vs value; see ROADMAP decision log 2026-07-04). |
+| **Status** | **Implemented** (ROADMAP 4B) + **client polish 4B+** (§12: responsive/DPR canvas, client-side prediction, juice layer, accessibility toggles). Display-only rename of the former "Chicken Invaders" title — the `gameId`, package, routing, topology, and Redis keys stay `chicken-invaders` (rename blast-radius vs value; see ROADMAP decision log 2026-07-04). |
 | **Purpose** | Besides being a game: the framework's **acceptance test** — one folder + registry lines, zero new server code. The 4B upgrade also proved the framework's *reusable* seams (per-room `gameOptions`, RAM stats, joystick contract, sound manager, progression curves). |
 | **Pattern** | This document is the per-game design-doc template (`docs/designs/<gameId>.md`). It describes **as-built** behavior; the source of truth for exact shapes is `packages/shared-types/src/games/chicken-invaders.ts` + `packages/games/chicken-invaders/src/`. |
 
@@ -75,7 +75,7 @@ Server-authoritative, all in the existing in-memory Redis (no accounts, no brows
 
 ## 10. Controls & audio
 
-Desktop: hold A/D or ←/→ to move, mouse-follow steering, hold left-click / Space to fire, right-click / M for missile. Mobile: a viewport-fixed analog joystick (auto-fires while engaged) + a TÊN LỬA button; canvas fits the viewport, zoom locked. Audio: vendored **ZzFX** (MIT, procedural, no asset files) via a `SoundManager` with MUSIC/GUN/ENEMY/BOSS/UI channels + master, toggled in the ⚙ settings panel (prefs in sessionStorage), unlocked on first gesture.
+Desktop: hold A/D or ←/→ to move, mouse-follow steering, hold left-click / Space to fire, right-click / M for missile. Mobile: a viewport-fixed analog joystick (auto-fires while engaged) + a TÊN LỬA button; the canvas is a responsive, DPR-aware buffer that fills the viewport (see §12), zoom locked. Audio: vendored **ZzFX** (MIT, procedural, no asset files) via a `SoundManager` with MUSIC/GUN/ENEMY/BOSS/UI channels + master. The ⚙ settings panel toggles those channels plus the §12 client prefs (prediction, reduce-motion, show-hitbox); all prefs persist per tab in sessionStorage; audio unlocks on first gesture.
 
 ## 11. Artifacts
 
@@ -90,3 +90,12 @@ Desktop: hold A/D or ←/→ to move, mouse-follow steering, hold left-click / S
 | Tests | `packages/games/chicken-invaders/test/`, `packages/game-simulator/test/simulate.test.ts` |
 
 Golden hash is re-pinned on every behavior change (history in `test/engine.test.ts`); the 10k-tick simulator run must stay deterministic.
+
+## 12. Client polish (ROADMAP 4B+) — CLIENT-ONLY, engine untouched
+
+All of this lives in the client/shell (`GameShell.tsx`, `game-client-sdk`, `src/client.ts`, `src/predict.ts`). It reads only interpolated snapshots + the rAF clock and writes nothing to engine state, so the golden hash and 10k-tick simulator are **unchanged**. eslint bans `Math.sin/cos/tan/atan2/random` package-wide (not just in engines), so the client effects use the core-math `PRNG` + a hardcoded unit-vector table instead.
+
+- **Responsive / DPR canvas.** The former fixed 800×600 buffer is now sized to the displayed box × `min(devicePixelRatio, 2)` (longest side ≤ 2600), contain-fitting the 80×50 field aspect (whole field visible — the old fit-by-height clipped ~80px/side). The camera + renderer + sprites are rebuilt on resize/rotation/DPR change; sprites re-pre-render at a font ∝ the camera scale. Opt-in per game via `ClientGameModule.responsiveCanvas` + `spriteScale(camera)` — the other four games keep the fixed buffer (a `display:contents` wrapper keeps the `<canvas>` element stable so its 2D context never detaches).
+- **Client-side prediction.** The local ship is advanced against the wall clock from the player's own intent (`predict.ts` `advancePredicted`, a fractional-tick generalization of the engine step — unit-tested bit-identical at `dtTicks=1`), then reconciled toward the authoritative x on each STATE (hard-snap on respawn/teleport/large divergence/tab-resume, else a gentle lerp outside a deadband). 0-latency input with no engine, tick, or bandwidth change. Remote ships keep interpolation.
+- **Juice / game-feel.** Immediate-mode effects from the prev/target diff: screen shake (one `ctx` translate around the world layer) on player-hit / boss entry / boss-HP-bucket lost; ASCII explosion particles + floating "+score" on kills; a cosmetic combo/style meter (real score stays server-side); full-screen hit/boss flash; muzzle flash. SFX reuse the existing `manifest.sounds`.
+- **Client prefs (`RenderContext.clientPrefs`, sessionStorage `asciigame:clientprefs`).** ⚙-panel toggles: **prediction** on/off; **reduce-motion** (seeded from the OS `prefers-reduced-motion`; gates the juice layer + haptics); **show-hitbox** (draws the ship's collision radius). Mobile **haptics** (`navigator.vibrate`, feature-detected) on player-hit / boss entry.
