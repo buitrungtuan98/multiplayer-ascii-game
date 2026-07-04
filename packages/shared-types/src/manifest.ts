@@ -37,12 +37,19 @@ export interface GameConfig<TBalance = Record<string, number>> {
   seedPolicy: SeedPolicy;
   persistence: PersistencePolicy;
   turnTimerMs?: number;             // TURN_BASED only
+  /** Level-checkpoint capability (ROADMAP 4B-1): declaring it lets the lobby offer
+   *  "start from level N" and validate CreateRoomPayload.options.startLevel. */
+  checkpoint?: { maxStartLevel: number };
+  /** Per-connection input budget; the worker maps it onto the runtime token bucket.
+   *  Omitted ⇒ the runtime default ({ burst: 10, ratePerSecond: 5 }). */
+  inputPolicy?: { ratePerSecond: number; burst: number };
 }
 
-/** docgen source (docs/FOUNDATION.md §7) */
+/** docgen source (docs/FOUNDATION.md §7). `device` scopes a control row to one
+ *  input modality; absent = 'all' (ROADMAP 4B-1). */
 export interface GameDocsMeta {
   description: string;
-  controls: { input: string; action: string }[];
+  controls: { input: string; action: string; device?: 'desktop' | 'touch' | 'all' }[];
   status: 'Implemented' | 'Partial' | 'Planned' | 'Broken' | 'Deprecated';
 }
 
@@ -57,6 +64,17 @@ export interface GameManifest<TBalance = Record<string, number>> {
   config: GameConfig<TBalance>;
   docs: GameDocsMeta;
   sprites: SpriteManifest;
+  /** Data-driven SFX (ROADMAP 4B-8): ZzFX parameter arrays keyed by sound id.
+   *  The client SoundManager plays them; docgen and the server ignore them. */
+  sounds?: Record<string, number[]>;
+}
+
+/** Per-room options chosen at create time (ROADMAP 4B-1): lobby-validated,
+ *  stored as ONE JSON field in the room's Redis hash, threaded verbatim to the
+ *  engine, which clamps defensively. Never trust it raw. */
+export interface GameRoomOptions {
+  /** 1-based campaign level to start from; only accepted when config.checkpoint is declared. */
+  startLevel?: number;
 }
 
 /** GameRoomConfig v2 — everything an engine needs to build a room deterministically. */
@@ -68,4 +86,5 @@ export interface RoomInitConfig<TBalance = Record<string, number>> {
   seed: number;
   balance: TBalance;
   mapDimensions?: { x: number; y: number };
+  gameOptions?: GameRoomOptions;
 }

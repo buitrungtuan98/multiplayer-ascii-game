@@ -1,12 +1,18 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { Terminal, Globe, Server, Lock, Bot } from 'lucide-react';
+import { Terminal, Globe, Server, Lock, Bot, Trophy, Flag } from 'lucide-react';
 import { AsciiBox, AsciiButton } from '@ascii-game/ui-ascii';
-import { BotDifficulty, RoomMetadata } from '@ascii-game/shared-types';
+import { BotDifficulty, RoomMetadata, type LeaderboardPeriod, type LeaderboardRow } from '@ascii-game/shared-types';
 import { ManifestRegistry } from '@ascii-game/game-configs';
 
 const BOT_DIFFICULTIES: BotDifficulty[] = ['EASY', 'MEDIUM', 'HARD', 'INSANE'];
+
+const PERIOD_LABELS: Record<LeaderboardPeriod, string> = { day: 'NGÀY', week: 'TUẦN', month: 'THÁNG' };
+
+// Player name persists per browser tab (sessionStorage — no localStorage, matching
+// the RAM-only persistence decision). Checkpoints live server-side, keyed by name.
+const PROFILE_KEY = 'asciigame:profile';
 
 // Computed lazily (client-side only): the old module-scope default was a single-quoted
 // '${window.location.host}' literal that never interpolated (F-04), and '/api-lobby'
@@ -36,8 +42,20 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
   // server and client HTML disagree (React hydration error #418).
   const [playerName, setPlayerName] = useState('');
   useEffect(() => {
-    setPlayerName(name => name || 'Guest_' + (Date.now() % 9999));
+    // Prefill from the tab's saved profile, else a fresh guest name.
+    setPlayerName(name => name || sessionStorage.getItem(PROFILE_KEY) || 'Guest_' + (Date.now() % 9999));
   }, []);
+
+  const manifest = ManifestRegistry[params.gameId];
+  const gameTitle = manifest?.config.gameTitle ?? params.gameId;
+  const checkpoint = manifest?.config.checkpoint;
+
+  // Local leaderboard (RAM, server-side) with day/week/month tabs.
+  const [period, setPeriod] = useState<LeaderboardPeriod>('day');
+  const [board, setBoard] = useState<LeaderboardRow[]>([]);
+  // Checkpoint start-level: highest level this NAME unlocked (server RAM).
+  const [unlockedLevel, setUnlockedLevel] = useState(1);
+  const [startLevel, setStartLevel] = useState(1);
   const [roomType, setRoomType] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC');
   // Bot seats (docs/BOTS.md §1.5): single-player = 1 human + bots in an ordinary room.
   const botSupport = ManifestRegistry[params.gameId]?.config.botSupport;
@@ -54,6 +72,41 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
     const interval = setInterval(() => setBlink((b) => !b), 500);
     return () => clearInterval(interval);
   }, []);
+
+  // Load the leaderboard for the active period (and refresh when the tab changes).
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${getLobbyApiUrl()}/api/leaderboard?gameId=${params.gameId}&period=${period}`);
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        setBoard(data.entries ?? []);
+      } catch { /* leaderboard is best-effort */ }
+    })();
+    return () => { cancelled = true; };
+  }, [params.gameId, period]);
+
+  // Look up how far this player NAME has unlocked (debounced on name edits).
+  useEffect(() => {
+    if (!checkpoint) return;
+    const name = playerName.trim();
+    if (!name) { setUnlockedLevel(1); return; }
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`${getLobbyApiUrl()}/api/checkpoint?gameId=${params.gameId}&name=${encodeURIComponent(name)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        setUnlockedLevel(Math.max(1, data.level ?? 1));
+      } catch { /* checkpoint is best-effort */ }
+    }, 350);
+    return () => clearTimeout(t);
+  }, [params.gameId, playerName, checkpoint]);
+
+  // Keep the start-level selector within the unlocked range.
+  useEffect(() => {
+    setStartLevel(sl => Math.min(sl, unlockedLevel));
+  }, [unlockedLevel]);
 
   useEffect(() => {
     const wsUrl = `${getLobbyWsUrl()}/ws-lobby?gameId=${params.gameId}`;
@@ -102,15 +155,19 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
           hostName: playerName.trim(),
           visibility: roomType,
           bots: Array.from({ length: botCount }, () => ({ difficulty: botDifficulty })),
+          ...(checkpoint && startLevel > 1 ? { options: { startLevel } } : {}),
         }),
       });
 
       if (!res.ok) {
-        setErrorMsg('Lỗi khởi tạo phòng từ máy chủ.');
+        const err = await res.json().catch(() => null);
+        setErrorMsg(err?.error === 'startLevel not unlocked'
+          ? 'Bạn chưa mở khoá màn này.' : 'Lỗi khởi tạo phòng từ máy chủ.');
         return;
       }
 
       const data = await res.json();
+      sessionStorage.setItem(PROFILE_KEY, playerName.trim()); // remember the name for next time
       // Store the credentials for the game shell — never in URLs.
       sessionStorage.setItem(`asciigame:${data.roomId}`, JSON.stringify({
         token: data.token, playerId: data.playerId, wsUrl: data.wsUrl, gameId: data.gameId,
@@ -131,6 +188,7 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
       });
       if (res.ok) {
         const data = await res.json();
+        if (playerName.trim()) sessionStorage.setItem(PROFILE_KEY, playerName.trim());
         sessionStorage.setItem(`asciigame:${roomId}`, JSON.stringify({
           token: data.token, playerId: data.playerId, wsUrl: data.wsUrl, gameId: data.gameId,
         }));
@@ -152,7 +210,7 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
             <button onClick={() => window.location.href=homeHref()} className="text-[#00AA00] hover:text-[#33FF33] mb-2 cursor-pointer flex items-center glow-text-hover font-bold">
               &lt;&lt; VỀ MENU CHÍNH [HOME]
             </button>
-            <h2 className="text-3xl font-bold text-[#33FF33] glow-text uppercase">LOBBY SẢNH: {params.gameId}</h2>
+            <h2 className="text-3xl font-bold text-[#33FF33] glow-text uppercase">LOBBY SẢNH: {gameTitle}</h2>
           </div>
         </header>
 
@@ -196,6 +254,42 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
                   Không có phòng công khai nào hoạt động. Hãy tạo một phòng mới!
                 </div>
               )}
+
+              {/* Local leaderboard (RAM, this server): day/week/month (ROADMAP 4B-2). */}
+              <div className="mt-6 pt-4 border-t border-[#005500]" data-testid="leaderboard-panel">
+                <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+                  <h3 className="text-[#C0FFC0] font-bold flex items-center glow-text-light">
+                    <Trophy size={18} className="mr-2" /> BẢNG XẾP HẠNG
+                  </h3>
+                  <div className="flex gap-1">
+                    {(['day', 'week', 'month'] as LeaderboardPeriod[]).map(p => (
+                      <button
+                        key={p}
+                        type="button"
+                        data-testid={`lb-tab-${p}`}
+                        onClick={() => setPeriod(p)}
+                        className={`px-3 py-1 border text-xs cursor-pointer transition-all ${period === p ? 'border-[#33FF33] bg-[#002200] text-[#33FF33]' : 'border-[#005500] text-[#00AA00] hover:border-[#00AA00]'}`}
+                      >
+                        {PERIOD_LABELS[p]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {board.length > 0 ? (
+                  <div className="space-y-1 font-mono text-sm">
+                    {board.map((row, i) => (
+                      <div key={i} data-testid="leaderboard-row" className="flex justify-between px-2 py-1 border border-[#005500]">
+                        <span className="text-[#00AA00]">#{i + 1}</span>
+                        <span className="text-[#C0FFC0] flex-1 mx-3 truncate">{row.name}</span>
+                        <span className="text-[#33FF33] font-bold">{row.score}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[#005500] italic text-xs px-2">Chưa có kỷ lục nào trong kỳ này — hãy lập kỷ lục đầu tiên!</div>
+                )}
+                <div className="text-[#005500] text-[10px] mt-2">(lưu trên máy chủ này — làm mới khi khởi động lại)</div>
+              </div>
             </AsciiBox>
 
             <AsciiBox>
@@ -260,6 +354,27 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
                         ))}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {/* Checkpoint resume: pick a starting level up to what this name
+                    has unlocked. Hidden entirely for fresh players / games without
+                    the capability (ROADMAP 4B-4). */}
+                {checkpoint && unlockedLevel > 1 && (
+                  <div data-testid="start-level-config">
+                    <label className="block text-[#C0FFC0] text-sm mb-2 flex items-center">
+                      <Flag size={16} className="mr-2" /> &gt; BẮT ĐẦU TỪ MÀN (đã mở khoá tới {unlockedLevel}):
+                    </label>
+                    <select
+                      data-testid="start-level"
+                      value={startLevel}
+                      onChange={(e) => setStartLevel(parseInt(e.target.value, 10))}
+                      className="w-full bg-[#020a02] border border-[#33FF33] text-[#33FF33] p-2 focus:outline-none font-mono"
+                    >
+                      {Array.from({ length: unlockedLevel }, (_, i) => i + 1).map(n => (
+                        <option key={n} value={n}>MÀN {n}</option>
+                      ))}
+                    </select>
                   </div>
                 )}
 

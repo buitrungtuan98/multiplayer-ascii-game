@@ -2,6 +2,14 @@ import type { ComponentType } from "react";
 import type { AsciiRenderer } from "@ascii-game/ascii-renderer";
 import type { GameManifest } from "@ascii-game/shared-types";
 import type { Camera } from "./camera";
+import type { MusicTrack, SoundChannel } from "./audio/sound-manager";
+
+/** Sound handle the shell injects into RenderContext (ROADMAP 4B-8). Games trigger
+ *  SFX by comparing prev/target in renderFrame; the shell owns the SoundManager,
+ *  mute state, and gesture-unlock. A no-op handle is passed when audio is off. */
+export interface SoundHandle {
+  play(channel: SoundChannel, params: number[], gain?: number): void;
+}
 
 /** Everything a game's renderFrame/mapPointer/mapKey receives from the shell. */
 export interface RenderContext<TState> {
@@ -15,6 +23,23 @@ export interface RenderContext<TState> {
   camera: Camera;
   timeMs: number;
   selection: { id: string | null };
+  /** CSS pixels per canvas-buffer pixel (≈0.49 on a 390 px phone, ≤1 desktop).
+   *  HUDs keep on-screen text readable via bufferFontPx ≈ desiredCssPx / cssScale.
+   *  Provided by the shell; older shells omit it — read with `?? 1`. */
+  cssScale?: number;
+  /** SFX handle (ROADMAP 4B-8). Absent on shells without audio — guard with `?.`. */
+  sound?: SoundHandle;
+  /** Register a looping background track (call once). Absent on older shells. */
+  music?: (track: MusicTrack) => void;
+}
+
+/** Quantized joystick sample delivered to ClientGameModule.mapJoystick. x/y are
+ *  permille of the stick radius (−1000..1000), already dead-zoned and quantized
+ *  per the declared mode; 'end' always arrives as x=0, y=0. */
+export interface JoystickEvent {
+  x: number;
+  y: number;
+  phase: 'start' | 'move' | 'end';
 }
 
 /**
@@ -23,11 +48,25 @@ export interface RenderContext<TState> {
  * legacy join page's five per-game if/else chains.
  */
 /** Declarative touch layout for the shell's virtual controls (mobile): a d-pad
- *  that replays arrow/WASD keys through mapKey, plus labeled action buttons that
- *  send a specific key. Games that are tap-only simply omit this. */
+ *  that replays arrow/WASD keys through mapKey, an analog-feel joystick routed
+ *  through mapJoystick (ROADMAP 4B-3), plus labeled action buttons that send a
+ *  specific key. Games that are tap-only simply omit this. */
 export interface TouchControls {
   dpad?: boolean;
-  buttons?: { label: string; key: string }[];
+  joystick?: {
+    /** horizontal → x quantized to −1|0|1 (y always 0) · octant → 8-way + neutral
+     *  · analog → 100-permille steps. */
+    mode: 'horizontal' | 'octant' | 'analog';
+    /** Thumb anchor corner; default 'left'. */
+    side?: 'left' | 'right';
+  };
+  buttons?: {
+    label: string;
+    key: string;
+    /** Hold repeats the key every N ms; ABSENT = one key per tap (the pre-4B
+     *  unconditional 10 Hz repeat exceeded the input budget). */
+    holdRepeatMs?: number;
+  }[];
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -39,6 +78,20 @@ export interface ClientGameModule<TState = any, TInput = any> {
   renderFrame(rc: RenderContext<TState>): void;
   mapPointer(ev: { x: number; y: number; button: number }, rc: RenderContext<TState>): TInput | null;
   mapKey(ev: { key: string; repeat: boolean }, rc: RenderContext<TState>): TInput | null;
+  /** Held-key opt-in (ROADMAP 4B-3): when present, the shell suppresses OS
+   *  key-repeat before mapKey and forwards keyups here — the pair gives
+   *  press/release edges for held-state inputs. Absent → legacy behavior. */
+  mapKeyUp?(ev: { key: string }, rc: RenderContext<TState>): TInput | null;
+  /** Pointer-stream opt-in: when present the shell replaces the click→mapPointer
+   *  path with captured pointerdown/move/up(+cancel→up) events, suppresses the
+   *  context menu, and throttles 'move'. Modules dedupe semantically. */
+  mapPointerEvent?(
+    ev: { kind: 'down' | 'move' | 'up'; x: number; y: number; button: number; pointerType: string },
+    rc: RenderContext<TState>,
+  ): TInput | null;
+  /** Joystick translation; called only on quantized-value changes and phase
+   *  edges. May return several inputs (e.g. MOVE_DIR + SET_AUTOFIRE on engage). */
+  mapJoystick?(ev: JoystickEvent, rc: RenderContext<TState>): TInput | TInput[] | null;
   touchControls?: TouchControls;
   Hud?: ComponentType<{ state: TState; localPlayerId: string; roomId: string }>;
 }

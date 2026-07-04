@@ -3,7 +3,10 @@
 // rooms:index:<gameId> set — never redis.keys() (F-17).
 
 import Redis from "ioredis";
-import type { BotDifficulty } from "@ascii-game/shared-types";
+import type { BotDifficulty, GameRoomOptions, LeaderboardPeriod } from "@ascii-game/shared-types";
+import {
+  CHECKPOINT_TTL_SECONDS, LEADERBOARD_TTL_SECONDS, StatsKeys, normalizeStatsName, periodStamps,
+} from "@ascii-game/shared-types";
 
 export interface StoredRoomMeta {
   gameId: string;
@@ -13,6 +16,31 @@ export interface StoredRoomMeta {
   visibility: "PUBLIC" | "PRIVATE";
   maxPlayers: number;
   bots: BotDifficulty[];
+  /** Per-room options JSON field written by the lobby (ROADMAP 4B-1). */
+  gameOptions?: GameRoomOptions;
+}
+
+/** Defensive parse of the Redis `gameOptions` hash field (STANDARDS §6: validate at
+ *  the boundary). Corrupt/absent/foreign shapes become `undefined`, never a throw. */
+export function parseGameOptions(raw: string | undefined | null): GameRoomOptions | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    const startLevel = (parsed as { startLevel?: unknown }).startLevel;
+    if (typeof startLevel === "number" && Number.isInteger(startLevel) && startLevel > 1) {
+      return { startLevel };
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One finished-game leaderboard write: display name + best score. */
+export interface ResultWrite {
+  name: string;
+  score: number;
 }
 
 export interface RoomStore {
@@ -22,6 +50,11 @@ export interface RoomStore {
   saveState(roomId: string, serialized: string): Promise<void>;
   loadState(roomId: string): Promise<string | null>;
   deleteRoom(roomId: string, gameId: string): Promise<void>;
+  // --- RAM stats (ROADMAP 4B-2): day/week/month boards + name-keyed checkpoints ---
+  /** ZADD GT into the current day/week/month boards (each name keeps its best). */
+  recordResults(gameId: string, entries: ResultWrite[], now: Date): Promise<void>;
+  /** Monotonic max of the highest campaign level reached by this player name. */
+  saveCheckpoint(gameId: string, name: string, level: number): Promise<void>;
 }
 
 export class RedisRoomStore implements RoomStore {
@@ -42,6 +75,7 @@ export class RedisRoomStore implements RoomStore {
       visibility: (h.visibility as "PUBLIC" | "PRIVATE") || "PUBLIC",
       maxPlayers: parseInt(h.maxPlayers || "0", 10),
       bots: h.bots ? (JSON.parse(h.bots) as BotDifficulty[]) : [],
+      gameOptions: parseGameOptions(h.gameOptions),
     };
   }
 
@@ -74,6 +108,32 @@ export class RedisRoomStore implements RoomStore {
     await this.redis.srem(`rooms:index:${gameId}`, roomId);
     await this.redis.publish("lobby_updates", "update");
   }
+
+  public async recordResults(gameId: string, entries: ResultWrite[], now: Date): Promise<void> {
+    if (entries.length === 0) return;
+    const stamps = periodStamps(now);
+    const pipeline = this.redis.multi();
+    for (const period of Object.keys(stamps) as LeaderboardPeriod[]) {
+      const key = StatsKeys.leaderboard(gameId, period, stamps[period]);
+      for (const e of entries) {
+        const name = normalizeStatsName(e.name);
+        if (name) pipeline.zadd(key, "GT", e.score, name);
+      }
+      pipeline.expire(key, LEADERBOARD_TTL_SECONDS[period]);
+    }
+    await pipeline.exec();
+  }
+
+  public async saveCheckpoint(gameId: string, name: string, level: number): Promise<void> {
+    if (!normalizeStatsName(name) || !Number.isInteger(level) || level < 2) return;
+    const key = StatsKeys.checkpoint(gameId, name);
+    const current = parseInt((await this.redis.get(key)) || "1", 10);
+    if (level > current) {
+      await this.redis.set(key, String(level), "EX", CHECKPOINT_TTL_SECONDS);
+    } else {
+      await this.redis.expire(key, CHECKPOINT_TTL_SECONDS); // refresh retention on activity
+    }
+  }
 }
 
 export class MemoryRoomStore implements RoomStore {
@@ -102,5 +162,28 @@ export class MemoryRoomStore implements RoomStore {
     this.metas.delete(roomId);
     this.states.delete(roomId);
     this.deleted.push(roomId);
+  }
+
+  /** boards: leaderboard key → (name → best score); same GT semantics as Redis. */
+  public boards = new Map<string, Map<string, number>>();
+  public checkpoints = new Map<string, number>();
+
+  public async recordResults(gameId: string, entries: ResultWrite[], now: Date): Promise<void> {
+    const stamps = periodStamps(now);
+    for (const period of Object.keys(stamps) as LeaderboardPeriod[]) {
+      const key = StatsKeys.leaderboard(gameId, period, stamps[period]);
+      const board = this.boards.get(key) ?? new Map<string, number>();
+      for (const e of entries) {
+        const name = normalizeStatsName(e.name);
+        if (name && e.score > (board.get(name) ?? -Infinity)) board.set(name, e.score);
+      }
+      this.boards.set(key, board);
+    }
+  }
+
+  public async saveCheckpoint(gameId: string, name: string, level: number): Promise<void> {
+    if (!normalizeStatsName(name) || !Number.isInteger(level) || level < 2) return;
+    const key = StatsKeys.checkpoint(gameId, name);
+    this.checkpoints.set(key, Math.max(this.checkpoints.get(key) ?? 1, level));
   }
 }

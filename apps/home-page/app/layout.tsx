@@ -4,7 +4,7 @@ import { CrtOverlay } from '@ascii-game/ui-ascii';
 
 export const metadata: Metadata = {
   title: 'ASCII Game Universe',
-  description: 'Chơi game multiplayer ASCII miễn phí ngay trên trình duyệt — Uno, Zombie, Chicken Invaders, RTS. Chơi với bạn bè hoặc solo cùng bot.',
+  description: 'Chơi game multiplayer ASCII miễn phí ngay trên trình duyệt — Uno, Zombie, ASCII Shooter, RTS. Chơi với bạn bè hoặc solo cùng bot.',
   openGraph: {
     title: 'ASCII Game Universe',
     description: 'Game multiplayer ASCII trên trình duyệt — chơi với bạn bè hoặc solo cùng bot.',

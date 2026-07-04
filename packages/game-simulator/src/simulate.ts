@@ -10,6 +10,8 @@ export interface SimulationOptions {
   ticks: number;
   /** Fold the state hash into the replay hash every N ticks. */
   hashEvery?: number;
+  /** Per-room options threaded to the engine (e.g. campaign startLevel). */
+  gameOptions?: RoomInitConfig<unknown>["gameOptions"];
 }
 
 export interface SimulationResult {
@@ -39,6 +41,7 @@ export function simulate<TState extends BaseGameState, TInput extends BaseInput,
     seed: opts.seed,
     balance: cfg.balance,
     mapDimensions: cfg.mapDimensions,
+    gameOptions: opts.gameOptions,
   };
   const engine = module.createEngine(config);
   let state = engine.initialize();

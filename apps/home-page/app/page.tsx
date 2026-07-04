@@ -31,12 +31,35 @@ function lobbyHref(gameId: string): string {
   return `/lobby/${gameId}`;
 }
 
+// Play counts are served by the lobby (RAM). Same origin behind nginx in prod;
+// in dev the lobby is on :8080. Best-effort — the catalog renders regardless.
+function lobbyApiUrl(): string {
+  if (process.env.NEXT_PUBLIC_LOBBY_API_URL) return process.env.NEXT_PUBLIC_LOBBY_API_URL;
+  if (process.env.NODE_ENV === 'development') return 'http://localhost:8080';
+  return `${window.location.protocol}//${window.location.host}/api-lobby`;
+}
+
 export default function Home() {
   const [blink, setBlink] = useState(true);
+  // SSR renders registry order (no hydration mismatch); we resort by play count
+  // after mount once the counts arrive.
+  const [ordered, setOrdered] = useState(games);
 
   useEffect(() => {
     const interval = setInterval(() => setBlink((b) => !b), 500);
     return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`${lobbyApiUrl()}/api/game-stats`);
+        if (!res.ok) return;
+        const { plays } = await res.json();
+        setOrdered([...games].sort((a, b) =>
+          (plays[b.id] ?? 0) - (plays[a.id] ?? 0) || games.indexOf(a) - games.indexOf(b)));
+      } catch { /* keep registry order if the lobby is unreachable */ }
+    })();
   }, []);
 
   return (
@@ -73,7 +96,7 @@ export default function Home() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {games.map((game) => (
+            {ordered.map((game) => (
               <AsciiBox
                 key={game.id}
                 onClick={() => window.location.href=lobbyHref(game.id)}

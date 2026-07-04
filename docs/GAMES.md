@@ -163,9 +163,9 @@
 | `groundSpeedFixed` | `200` |
 | `flySpeedFixed` | `400` |
 
-## Chicken Invaders ASCII (`chicken-invaders`)
+## ASCII Shooter (`chicken-invaders`)
 
-**Status:** Implemented — Chicken Invaders-style fixed shooter: formations of chickens sweep overhead in SWAY/WHEEL/DIVE patterns, eggs rain down, drops upgrade your gun, and a boss arrives every 5th wave. Endless co-op waves — shared defeat, score is the goal.
+**Status:** Implemented — ASCII Shooter (inspired by Chicken Invaders): a 100-level fixed-shooter campaign. Alien formations sweep overhead in SWAY/WHEEL/DIVE patterns, six enemy kinds ramp in, a mini-boss every 5th level and a segmented main boss every 10th (its weak point drifts as it loses parts), with bonus rounds between. Four upgradeable weapons with an overheat gauge; co-op 1–4, mobile joystick + desktop mouse/keyboard.
 
 | | |
 |---|---|
@@ -178,11 +178,15 @@
 
 **Controls**
 
-| Input | Action |
-|---|---|
-| A/D hoặc ←/→ | Di chuyển tàu |
-| Space (hoặc click/chạm) | Bắn |
-| M | Phóng tên lửa (quét sạch trứng, nổ toàn màn hình) |
+| Input | Action | Thiết bị |
+|---|---|---|
+| A/D hoặc ←/→ (giữ phím) | Di chuyển tàu | Desktop |
+| Di chuột trên màn chơi | Tàu bay theo con trỏ | Desktop |
+| Giữ chuột trái / Space | Bắn liên tục | Desktop |
+| Chuột phải / M | Phóng tên lửa (quét sạch trứng, nổ toàn màn hình) | Desktop |
+| Cần điều khiển (góc trái) | Di chuyển — tự động bắn khi đang chạm | Cảm ứng |
+| Kéo ngón tay trên màn chơi | Tàu bay theo ngón tay | Cảm ứng |
+| Nút TÊN LỬA (góc phải) | Phóng tên lửa | Cảm ứng |
 
 **Balance** *(source: `packages/games/chicken-invaders/src/manifest.ts`)*
 
@@ -209,22 +213,65 @@
 | `wheelPeriodTicks` | `360` |
 | `divePeriodTicks` | `150` |
 | `diveDepthFixed` | `25000` |
-| `eggRatePermilleBase` | `3` |
-| `eggRatePermillePerWave` | `1` |
-| `eggRatePermilleCap` | `15` |
 | `eggFallSpeedFixed` | `800` |
 | `dropRatesPermille` | `{"gift":120,"food":300,"missile":40}` |
 | `dropFallSpeedFixed` | `600` |
 | `dropPickupRadiusFixed` | `3000` |
 | `missileDamage` | `10000` |
-| `bossEveryNWaves` | `5` |
-| `bossBaseHp` | `60000` |
-| `bossHpPerBoss` | `20000` |
 | `bossYFixed` | `12000` |
-| `bossSpeedFixed` | `600` |
 | `bossHitRadiusFixed` | `6000` |
-| `bossEggRatePermille` | `30` |
+| `shieldTicks` | `120` |
+| `foodPerMissile` | `12` |
+| `foodPerLife` | `40` |
+| `livesMax` | `6` |
+| `missilesMax` | `5` |
 | `livesStart` | `3` |
 | `respawnTicks` | `60` |
 | `waveGraceTicks` | `90` |
-| `scoreTable` | `{"chicken":100,"boss":5000,"food":50}` |
+| `scoreTable` | `{"chicken":100,"boss":5000,"food":50,"miniBoss":2000}` |
+| `campaignLevels` | `100` |
+| `hpCurve` | `{"linPermille":150,"quadPermille":2}` |
+| `speedCurve` | `{"linPermille":30,"capPermille":2500}` |
+| `rateCurve` | `{"linPermille":20}` |
+| `minEnemyFireCooldownTicks` | `15` |
+| `eggRateMicroBase` | `3000` |
+| `eggRateMicroCap` | `15000` |
+| `eggFallLevelCouplingPermille` | `500` |
+| `coopHpPerExtraPlayerPermille` | `350` |
+| `enemyKinds` | `[{"hpPermille":1000,"firePermille":1000,"score":100},{"hpPermille":500,"firePermille":1200,"score":80},{"hpPermille":3000,"firePermille":500,"score":250},{"hpPermille":800,"firePermille":800,"score":150},{"hpPermille":1200,"firePermille":1400,"score":200,"aimedVxMaxFixed":900},{"hpPermille":900,"firePermille":1000,"score":180}]` |
+| `kindIntroLevels` | `{"swarm":3,"tank":4,"diver":7,"shooter":13,"phantom":21}` |
+| `kindRampDivisors` | `{"swarm":5,"tank":6,"diver":7,"shooter":8,"phantom":10}` |
+| `phantomVisibleTicks` | `60` |
+| `phantomHiddenTicks` | `30` |
+| `miniBossEveryNLevels` | `5` |
+| `mainBossEveryNLevels` | `10` |
+| `miniBossHpMultPermille` | `5000` |
+| `mainBossHpMultPermille` | `15000` |
+| `miniBossFireBaseTicks` | `36` |
+| `mainBossFireBaseTicks` | `45` |
+| `mainBossBurstSize` | `3` |
+| `mainBossBurstGapTicks` | `4` |
+| `mainBossEnrageCooldownPermille` | `750` |
+| `mainBossEnrageSpeedPermille` | `1250` |
+| `mainBossSpreadCount` | `7` |
+| `mainBossSpreadVxStepFixed` | `600` |
+| `bossAimedVxMaxFixed` | `1200` |
+| `miniBossEscortRows` | `1` |
+| `bossSegCols` | `7` |
+| `bossSegRows` | `3` |
+| `bossErosionPermille` | `700` |
+| `bossWeakHitPermille` | `2500` |
+| `bossBodyHitPermille` | `600` |
+| `weapons` | `{"BLASTER":{"damage":[1000,1000,1000,1000],"cooldown":[8,7,6,5],"heatPerShot":[60,60,70,70],"pellets":[1,2,3,5],"offsetStepFixed":1200},"SPREAD":{"damage":[650,650,700,700],"cooldown":[8,7,6,5],"heatPerShot":[90,90,100,100],"pellets":[3,4,5,6],"vxStepFixed":700},"LASER":{"damage":[1300,1800,2400,3000],"cooldown":[7,7,6,6],"heatPerShot":[120,120,130,130],"pierce":[2,2,3,4],"vyFixed":5000},"TESLA":{"damage":[1000,1050,1100,1200],"cooldown":[8,8,7,7],"heatPerShot":[80,80,90,90],"chain":[1,2,3,4],"rangeFixed":40000,"chainRadiusFixed":14000}}` |
+| `heatCoolPerTick` | `12` |
+| `overheatLockTicks` | `75` |
+| `playerDamageLevelPermillePerLevel` | `12` |
+| `bonusDurationTicks` | `600` |
+| `meteorSpawnBaseTicks` | `45` |
+| `meteorHpPermille` | `1500` |
+| `meteorFallSpeedFixed` | `1100` |
+| `meteorHitRadiusFixed` | `3000` |
+| `meteorVxJitterFixed` | `400` |
+| `meteorDropRatesPermille` | `{"gift":40,"food":700,"missile":0}` |
+| `giftRainPeriodTicks` | `20` |
+| `giftRainRatesPermille` | `{"gift":350,"food":450,"missile":100,"shield":100}` |

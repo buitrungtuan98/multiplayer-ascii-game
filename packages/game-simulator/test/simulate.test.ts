@@ -15,7 +15,7 @@ describe("simulator gates (aoe rts loop, ROADMAP 2d)", () => {
   }, 60_000);
 });
 
-describe("simulator gates (chicken invaders — new title, ROADMAP 2c)", () => {
+describe("simulator gates (chicken invaders / ASCII Shooter campaign, ROADMAP 4B-6)", () => {
   test("determinism + liveness: 10k-tick wingman run, stable replay hash", () => {
     const a = simulate(chickenInvadersServer, { seed: 5, bots: ["HARD", "MEDIUM"], ticks: 10_000 });
     const b = simulate(chickenInvadersServer, { seed: 5, bots: ["HARD", "MEDIUM"], ticks: 10_000 });
@@ -23,6 +23,15 @@ describe("simulator gates (chicken invaders — new title, ROADMAP 2c)", () => {
     expect(a.replayHash).toBe(b.replayHash);
     expect(a.replayHash).not.toBe(c.replayHash);
     expect(["PLAYING", "FINISHED"]).toContain(a.finalPhase);
+  }, 60_000);
+
+  test("determinism holds with a checkpoint startLevel (gameOptions threaded)", () => {
+    const a = simulate(chickenInvadersServer, { seed: 5, bots: ["HARD", "MEDIUM"], ticks: 5_000, gameOptions: { startLevel: 50 } });
+    const b = simulate(chickenInvadersServer, { seed: 5, bots: ["HARD", "MEDIUM"], ticks: 5_000, gameOptions: { startLevel: 50 } });
+    expect(a.replayHash).toBe(b.replayHash);
+    // Starting mid-campaign is harder — a different fingerprint than level 1.
+    const base = simulate(chickenInvadersServer, { seed: 5, bots: ["HARD", "MEDIUM"], ticks: 5_000 });
+    expect(a.replayHash).not.toBe(base.replayHash);
   }, 60_000);
 });
 

@@ -366,6 +366,40 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
     this.broadcast({ t: "PHASE", phase: "FINISHED" });
     this.store.setRoomStatus(this.roomId, "FINISHED")
       .catch(e => this.log.error("store setRoomStatus failed", { roomId: this.roomId, error: String(e) }));
+    this.recordResults();
+  }
+
+  /** RAM-stats capture (ROADMAP 4B-2): read final per-player results through the
+   *  game's extractResult seam, resolve names from HUMAN seats, and record the
+   *  day/week/month leaderboards plus level checkpoints. Server-side only —
+   *  clients are never trusted with scores. */
+  private recordResults(): void {
+    const extract = this.module.extractResult;
+    if (!extract) return;
+    let results;
+    try {
+      results = extract(this.state);
+    } catch (e) {
+      this.log.error("extractResult threw", { roomId: this.roomId, error: String(e) });
+      return;
+    }
+    const humanNames = new Map(
+      this.state.seats.filter(s => s.kind === "HUMAN").map(s => [s.playerId, s.username]),
+    );
+    const scores = results
+      .filter(r => r.score > 0 && humanNames.has(r.playerId))
+      .map(r => ({ name: humanNames.get(r.playerId)!, score: r.score }));
+    if (scores.length > 0) {
+      this.store.recordResults(this.config.gameId, scores, new Date(this.opts.now()))
+        .catch(e => this.log.error("store recordResults failed", { roomId: this.roomId, error: String(e) }));
+    }
+    for (const r of results) {
+      const name = humanNames.get(r.playerId);
+      if (name && r.level !== undefined && r.level >= 2) {
+        this.store.saveCheckpoint(this.config.gameId, name, r.level)
+          .catch(e => this.log.error("store saveCheckpoint failed", { roomId: this.roomId, error: String(e) }));
+      }
+    }
   }
 
   public pingAll(): void {
