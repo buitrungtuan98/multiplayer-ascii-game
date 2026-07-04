@@ -2,8 +2,9 @@ import { FNV1a, PRNG } from "@ascii-game/core-math";
 import type { ServerGameModule } from "@ascii-game/game-engine-sdk";
 import type {
   BaseGameState, BaseInput, BotDifficulty, GamePhase, IBotController,
-  RoomInitConfig, ServerFrame, SysInput,
+  ReplayFrame, ReplayRecording, RoomInitConfig, ServerFrame, SysInput,
 } from "@ascii-game/shared-types";
+import { MAX_REPLAY_FRAMES } from "@ascii-game/shared-types";
 import { ClientFrameSchema } from "@ascii-game/shared-types/schemas/protocol";
 import type { Logger } from "./logger";
 import { TokenBucket } from "./rate-limit";
@@ -55,6 +56,11 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
   private queue: TInput[] = [];
   private readonly bots: BotSeat<TState, TInput>[] = [];
   private destroyed = false;
+  // Replay recorder (ROADMAP 4B++): the ordered log of every engine.update call, so
+  // a finished match replays from seed + config + this. Null when the game doesn't
+  // support replay, or when the room was restored from a snapshot (partial history).
+  private replay: ReplayFrame[] | null = null;
+  private replayTruncated = false;
 
   constructor(
     public readonly roomId: string,
@@ -73,6 +79,12 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
     this.state = restoredState ?? this.engine.initialize();
     this.tick = this.state.tick;
     this.hostId = hostId;
+
+    // Record the input log from a fresh room only — a restored snapshot has no
+    // history before the restore, so its replay would be partial (4B++).
+    if (module.manifest.config.supportsReplay && restoredState === null) {
+      this.replay = [];
+    }
 
     // Bot seats exist from room creation so the lobby shows them and
     // minPlayersToStart counts them (docs/BOTS.md §1.5).
@@ -93,8 +105,26 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
     });
   }
 
+  /** Every state advance funnels through here so the replay log captures the exact
+   *  ordered (inputs, tick) sequence the engine saw (4B++). `step` marks a realtime
+   *  tick advance — the frames a viewer renders — vs. a SYS-only apply. */
+  private applyUpdate(inputs: (TInput | SysInput)[], tick: number, step: boolean): TState {
+    if (this.replay && !this.replayTruncated) {
+      if (this.replay.length >= MAX_REPLAY_FRAMES) {
+        this.replayTruncated = true;
+        this.log.warn("replay recording truncated", { roomId: this.roomId, frames: this.replay.length });
+      } else {
+        const frame: ReplayFrame = { t: tick };
+        if (inputs.length > 0) frame.i = inputs.slice();
+        if (step) frame.s = 1;
+        this.replay.push(frame);
+      }
+    }
+    return this.engine.update(this.state, inputs, tick);
+  }
+
   private applySys(inputs: SysInput[]): void {
-    this.state = this.engine.update(this.state, inputs, this.tick);
+    this.state = this.applyUpdate(inputs, this.tick, false);
   }
 
   private currentPhase(): GamePhase {
@@ -287,7 +317,7 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
 
     const inputs = this.queue;
     this.queue = [];
-    this.state = this.engine.update(this.state, inputs, this.tick);
+    this.state = this.applyUpdate(inputs, this.tick, true);
     this.tick++;
     this.broadcast({ t: "STATE", tick: this.tick, state: this.state });
     this.telemetry.lastTickLatencyMs = this.opts.now() - t0;
@@ -297,7 +327,7 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
   /** Turn-based path: every accepted input applies immediately (tickRateHz === 0). */
   private applyEventDriven(inputs: (TInput | SysInput)[]): void {
     this.tick++;
-    this.state = this.engine.update(this.state, inputs, this.tick);
+    this.state = this.applyUpdate(inputs, this.tick, true);
     this.broadcast({ t: "STATE", tick: this.tick, state: this.state });
     this.persistIfConfigured();
     if (this.state.phase === "FINISHED") {
@@ -367,6 +397,23 @@ export class Room<TState extends BaseGameState, TInput extends BaseInput, TBalan
     this.store.setRoomStatus(this.roomId, "FINISHED")
       .catch(e => this.log.error("store setRoomStatus failed", { roomId: this.roomId, error: String(e) }));
     this.recordResults();
+    this.persistReplay();
+  }
+
+  /** Persist the recorded input log so the match can be re-simulated (4B++). */
+  private persistReplay(): void {
+    if (!this.replay || this.replay.length === 0) return;
+    const recording: ReplayRecording = {
+      v: 1,
+      gameId: this.config.gameId,
+      seed: this.config.seed,
+      ...(this.config.gameOptions ? { gameOptions: this.config.gameOptions } : {}),
+      frames: this.replay,
+      finalTick: this.tick,
+      ...(this.replayTruncated ? { truncated: true } : {}),
+    };
+    this.store.saveReplay(this.config.gameId, this.roomId, recording)
+      .catch(e => this.log.error("store saveReplay failed", { roomId: this.roomId, error: String(e) }));
   }
 
   /** RAM-stats capture (ROADMAP 4B-2): read final per-player results through the

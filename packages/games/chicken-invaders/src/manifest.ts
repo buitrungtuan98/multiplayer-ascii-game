@@ -177,6 +177,9 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
     // Seed-challenge capability (4B++): the lobby offers daily/weekly challenges
     // (shared server-derived seed) and a dedicated challenge leaderboard.
     supportsChallenge: true,
+    // Replay capability (4B++): rooms record their input log and persist a replay
+    // on FINISH, watchable by re-simulating the deterministic engine.
+    supportsReplay: true,
   },
   docs: {
     description:

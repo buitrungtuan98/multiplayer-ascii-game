@@ -48,4 +48,5 @@ export * from "./manifest";
 export * from "./engine";
 export * from "./protocol";
 export * from "./stats";
+export * from "./replay";
 export * from "./games/zombie-invasion";

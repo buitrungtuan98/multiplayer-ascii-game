@@ -180,6 +180,18 @@ serve<{ gameId: string | null }>({
       return json({ gameId, period, stamp, entries }, req);
     }
 
+    // GET /api/replay?gameId=…&roomId=… — the recorded input log for a finished
+    // room (ROADMAP 4B++). The client re-simulates it to watch the match back.
+    if (url.pathname === "/api/replay" && req.method === "GET") {
+      const gameId = url.searchParams.get("gameId") || "";
+      const roomId = (url.searchParams.get("roomId") || "").toUpperCase();
+      if (!ManifestRegistry[gameId]) return json({ error: "Invalid gameId" }, req, 400);
+      if (!/^[A-Z0-9]{1,8}$/.test(roomId)) return json({ error: "Invalid roomId" }, req, 400);
+      const raw = await redis.get(StatsKeys.replay(gameId, roomId));
+      if (!raw) return json({ error: "Replay not found" }, req, 404);
+      return new Response(raw, { headers: { ...corsHeaders(req), "Content-Type": "application/json" } });
+    }
+
     // GET /api/checkpoint?gameId=…&name=… — highest level this player name
     // unlocked (RAM, TTL 30d). Drives the lobby's start-level selector.
     if (url.pathname === "/api/checkpoint" && req.method === "GET") {

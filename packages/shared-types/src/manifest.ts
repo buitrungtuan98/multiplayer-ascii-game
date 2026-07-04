@@ -57,6 +57,9 @@ export interface GameConfig<TBalance = Record<string, number>> {
   /** Seed-challenge capability (ROADMAP 4B++): declaring it lets the lobby offer
    *  daily/weekly challenges (shared server-derived seed) and a challenge board. */
   supportsChallenge?: boolean;
+  /** Replay capability (ROADMAP 4B++): declaring it makes the room record its input
+   *  log and persist a replay on FINISH, watchable by re-simulating the engine. */
+  supportsReplay?: boolean;
   /** Per-connection input budget; the worker maps it onto the runtime token bucket.
    *  Omitted ⇒ the runtime default ({ burst: 10, ratePerSecond: 5 }). */
   inputPolicy?: { ratePerSecond: number; burst: number };

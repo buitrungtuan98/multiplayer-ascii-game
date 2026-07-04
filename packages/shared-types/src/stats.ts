@@ -89,4 +89,6 @@ export const StatsKeys = {
   /** Highest campaign level reached by this (normalized) player name. */
   checkpoint: (gameId: string, name: string): string =>
     `cp:${gameId}:${normalizeStatsName(name)}`,
+  /** Persisted replay for a finished room (ROADMAP 4B++), TTL'd like a board. */
+  replay: (gameId: string, roomId: string): string => `rp:${gameId}:${roomId}`,
 };

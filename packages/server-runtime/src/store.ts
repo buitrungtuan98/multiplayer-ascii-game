@@ -3,9 +3,12 @@
 // rooms:index:<gameId> set — never redis.keys() (F-17).
 
 import Redis from "ioredis";
-import type { BotDifficulty, ChallengePeriod, GameRoomOptions, LeaderboardPeriod } from "@ascii-game/shared-types";
+import type {
+  BotDifficulty, ChallengePeriod, GameRoomOptions, LeaderboardPeriod, ReplayRecording,
+} from "@ascii-game/shared-types";
 import {
-  CHECKPOINT_TTL_SECONDS, LEADERBOARD_TTL_SECONDS, StatsKeys, normalizeStatsName, periodStamps,
+  CHECKPOINT_TTL_SECONDS, LEADERBOARD_TTL_SECONDS, REPLAY_TTL_SECONDS, StatsKeys,
+  normalizeStatsName, periodStamps,
 } from "@ascii-game/shared-types";
 
 export interface StoredRoomMeta {
@@ -69,6 +72,8 @@ export interface RoomStore {
   recordResults(gameId: string, entries: ResultWrite[], now: Date, challenge?: ChallengePeriod): Promise<void>;
   /** Monotonic max of the highest campaign level reached by this player name. */
   saveCheckpoint(gameId: string, name: string, level: number): Promise<void>;
+  /** Persist a finished room's replay (ROADMAP 4B++), TTL'd; overwrites by roomId. */
+  saveReplay(gameId: string, roomId: string, recording: ReplayRecording): Promise<void>;
 }
 
 export class RedisRoomStore implements RoomStore {
@@ -157,6 +162,10 @@ export class RedisRoomStore implements RoomStore {
       await this.redis.expire(key, CHECKPOINT_TTL_SECONDS); // refresh retention on activity
     }
   }
+
+  public async saveReplay(gameId: string, roomId: string, recording: ReplayRecording): Promise<void> {
+    await this.redis.set(StatsKeys.replay(gameId, roomId), JSON.stringify(recording), "EX", REPLAY_TTL_SECONDS);
+  }
 }
 
 export class MemoryRoomStore implements RoomStore {
@@ -214,5 +223,11 @@ export class MemoryRoomStore implements RoomStore {
     if (!normalizeStatsName(name) || !Number.isInteger(level) || level < 2) return;
     const key = StatsKeys.checkpoint(gameId, name);
     this.checkpoints.set(key, Math.max(this.checkpoints.get(key) ?? 1, level));
+  }
+
+  /** replays: replay key → recording (last write wins), for tests. */
+  public replays = new Map<string, ReplayRecording>();
+  public async saveReplay(gameId: string, roomId: string, recording: ReplayRecording): Promise<void> {
+    this.replays.set(StatsKeys.replay(gameId, roomId), recording);
   }
 }

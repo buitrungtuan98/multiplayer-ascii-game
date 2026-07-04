@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import type { PRNG } from "@ascii-game/core-math";
-import { BaseGameEngine, type ServerGameModule } from "@ascii-game/game-engine-sdk";
+import { BaseGameEngine, canonicalSerialize, replayStates, type ServerGameModule } from "@ascii-game/game-engine-sdk";
 import type {
   BaseGameState, BaseInput, GameManifest, RoomInitConfig, Seat,
 } from "@ascii-game/shared-types";
@@ -136,6 +136,7 @@ function makeStatsModule(): ServerGameModule<StubState, StubInput, Record<string
       tickRateHz: 30, maxPlayers: 4, minPlayersToStart: 1, maxRoomsAllowed: 10,
       balance: {}, seedPolicy: "RANDOM_PER_ROOM", persistence: "EPHEMERAL",
       checkpoint: { maxStartLevel: 100 },
+      supportsReplay: true,
       inputPolicy: { ratePerSecond: 10, burst: 20 },
     },
     docs: { description: "stat stub", controls: [], status: "Implemented" },
@@ -211,5 +212,41 @@ describe("runtime stats threading (ROADMAP 4B-1/4B-2)", () => {
     expect([...day.keys()].some(k => k.startsWith("bot_"))).toBe(false);
     expect(store.checkpoints.get(StatsKeys.checkpoint("statstub", "Chi Mai"))).toBe(45); // 41 + 4
     rt.stop();
+  });
+
+  test("replay records the input log and re-simulates to the identical final state (4B++)", async () => {
+    const store = new MemoryRoomStore();
+    store.metas.set("R1", {
+      gameId: "statstub", seed: 7, hostId: "p1", hostName: "Chi",
+      visibility: "PUBLIC", maxPlayers: 4, bots: [],
+      gameOptions: { startLevel: 41 },
+    });
+    const rt = new GameRuntime(makeStatsModule(), store, log, { autoTick: false });
+    const room = (await rt.getOrCreateRoom("R1"))!;
+    room.join("p1", "Chi", new NullSocket());
+    room.handleFrame("p1", JSON.stringify({ t: "START" }));
+    room.stepRealtime();                                                  // idle tick 0
+    room.stepRealtime();                                                  // idle tick 1
+    room.handleFrame("p1", JSON.stringify({ t: "INPUT", d: { type: "WIN" } }));
+    room.stepRealtime();                                                  // reduce → FINISHED → persistReplay
+    expect(room.state.phase).toBe("FINISHED");
+    const liveFinal = canonicalSerialize(room.state);
+    await new Promise(r => setTimeout(r, 5));
+    rt.stop();
+
+    const recording = store.replays.get(StatsKeys.replay("statstub", "R1"))!;
+    expect(recording).toBeDefined();
+    expect(recording.seed).toBe(7);
+    expect(recording.gameOptions).toEqual({ startLevel: 41 });
+    expect(recording.truncated).toBeUndefined();
+    // Re-simulate from seed + config + the input log alone (no stored per-frame state,
+    // F-32) → the last rendered snapshot must byte-match the live final state.
+    const config: RoomInitConfig<Record<string, number>> = {
+      roomId: "R1", gameId: "statstub", maxPlayers: 4, minPlayersToStart: 1,
+      seed: recording.seed, balance: {}, gameOptions: recording.gameOptions,
+    };
+    const states = replayStates((c) => new StubEngine(c), config, recording.frames);
+    expect(states.length).toBe(3); // three realtime steps recorded
+    expect(canonicalSerialize(states[states.length - 1])).toBe(liveFinal);
   });
 });
