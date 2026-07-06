@@ -26,10 +26,12 @@ export function VirtualJoystick({
   const pointerId = useRef<number | null>(null);
   const baseRef = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const [isTracking, setIsTracking] = useState(false);
 
   const down = useCallback((e: React.PointerEvent) => {
     if (pointerId.current !== null) return; // already tracking one finger
     e.preventDefault();
+    setIsTracking(true);
     pointerId.current = e.pointerId;
     (e.target as Element).setPointerCapture?.(e.pointerId);
     quantizer.current.reset();
@@ -56,6 +58,7 @@ export function VirtualJoystick({
     if (e.pointerId !== pointerId.current) return;
     e.preventDefault();
     pointerId.current = null;
+    setIsTracking(false);
     setKnob({ x: 0, y: 0 });
     quantizer.current.reset();
     onChange({ x: 0, y: 0, phase: "end" });
@@ -80,7 +83,8 @@ export function VirtualJoystick({
         borderRadius: "50%",
         border: "2px solid #33FF33",
         background: "rgba(0,20,0,0.35)",
-        opacity: 0.7,
+        opacity: isTracking ? 0.9 : 0.4,
+        transition: "opacity 0.2s ease",
         touchAction: "none",
         zIndex: 30,
       }}
