@@ -640,27 +640,31 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
 
   return (
     <div className="min-h-dvh bg-black flex flex-col items-center justify-center p-2 md:p-4 select-none">
-      <div className="mb-3 text-[#33FF33] font-mono text-lg md:text-xl text-center flex items-center gap-3" data-testid="phase-banner">
-        <span>
+      <div className="mb-3 text-[#33FF33] font-mono text-base sm:text-lg md:text-xl text-center flex items-center justify-between gap-2 max-w-full" data-testid="phase-banner">
+        <span className="flex-1 text-left truncate">
           {phase === 'CONNECTING' && 'ĐANG KẾT NỐI...'}
           {phase === 'LOBBY' && 'PHÒNG CHỜ — ĐỢI CHỦ PHÒNG BẮT ĐẦU'}
           {phase === 'STARTING' && 'CHUẨN BỊ...'}
-          {phase === 'PLAYING' && `ĐANG TRONG TRẬN — ROOM ${roomCode}`}
-          {phase === 'FINISHED' && 'TRẬN ĐẤU KẾT THÚC'}
+          {phase === 'PLAYING' && `ĐANG TRẬN — ROOM ${roomCode}`}
+          {phase === 'FINISHED' && 'TRẬN KẾT THÚC'}
           {phase === 'ERROR' && `LỖI: ${error || 'MẤT KẾT NỐI'}`}
         </span>
-        <button
-          data-testid="toggle-controls"
-          onClick={() => setShowControls(s => !s)}
-          title="Hướng dẫn điều khiển (phím ?)"
-          className="border border-[#33FF33] px-2 text-sm cursor-pointer hover:bg-[#002200]"
-        >?</button>
-        <button
-          data-testid="toggle-settings"
-          onClick={() => setShowSettings(s => !s)}
-          title="Cài đặt âm thanh"
-          className="border border-[#33FF33] px-2 text-sm cursor-pointer hover:bg-[#002200]"
-        >⚙</button>
+        <div className="flex gap-2 shrink-0">
+          <button
+            data-testid="toggle-controls"
+            onClick={() => setShowControls(s => !s)}
+            title="Hướng dẫn điều khiển (phím ?)"
+            aria-label="Hướng dẫn điều khiển"
+            className="border border-[#33FF33] min-w-[44px] min-h-[44px] text-lg sm:text-sm flex items-center justify-center cursor-pointer hover:bg-[#002200]"
+          >?</button>
+          <button
+            data-testid="toggle-settings"
+            onClick={() => setShowSettings(s => !s)}
+            title="Cài đặt hệ thống"
+            aria-label="Cài đặt hệ thống"
+            className="border border-[#33FF33] min-w-[44px] min-h-[44px] text-lg sm:text-sm flex items-center justify-center cursor-pointer hover:bg-[#002200]"
+          >⚙</button>
+        </div>
       </div>
 
       {showSettings && soundPrefs && (

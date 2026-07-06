@@ -267,6 +267,8 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
                           onClick={() => handleJoin(room.id)}
                           disabled={room.players >= room.maxPlayers}
                           variant="secondary"
+                          ariaLabel={`Tham gia phòng của ${room.hostName}`}
+                          className="min-h-[44px] sm:min-h-0"
                         >
                           JOIN_LOBBY
                         </AsciiButton>
@@ -297,7 +299,8 @@ export default function Lobby({ params }: { params: { gameId: string } }) {
                           data-testid={`lb-tab-${p}`}
                           disabled={disabled}
                           onClick={() => setPeriod(p)}
-                          className={`px-3 py-1 border text-xs transition-all ${disabled ? 'border-[#003300] text-[#004400] cursor-not-allowed' : 'cursor-pointer'} ${period === p && !disabled ? 'border-[#33FF33] bg-[#002200] text-[#33FF33]' : 'border-[#005500] text-[#00AA00] hover:border-[#00AA00]'}`}
+                          aria-label={`Xem bảng xếp hạng theo ${PERIOD_LABELS[p].toLowerCase()}`}
+                          className={`px-3 py-2 sm:py-1 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 border text-xs transition-all flex items-center justify-center ${disabled ? 'border-[#003300] text-[#004400] cursor-not-allowed' : 'cursor-pointer'} ${period === p && !disabled ? 'border-[#33FF33] bg-[#002200] text-[#33FF33]' : 'border-[#005500] text-[#00AA00] hover:border-[#00AA00]'}`}
                         >
                           {PERIOD_LABELS[p]}
                         </button>
