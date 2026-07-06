@@ -476,15 +476,25 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     let hitBoss = false;
     const hitMeteors = new Set<number>();
 
+    // Pre-calculate formation origin and phase for the whole tick
+    const phase = scaledPhase(state.wave.phaseTick, state.wave.speedPermille || 1000);
+    const origin = formationOrigin(state.wave.patternId, phase, bal, map);
+    const isDive = state.wave.patternId === PATTERN.DIVE;
+    const curDiveOffset = isDive ? diveOffset(phase, bal) : 0;
+
     for (let n = 0; n <= chain; n++) {
       let best: { x: number; y: number; kind: "chick" | "boss" | "meteor"; ref: ChickenSlot | { id: number } } | null = null;
       let bestD = n === 0 ? range * range : hopRadius * hopRadius;
       for (const slot of state.wave.chickens) {
         if (hitChickens.has(slot.id)) continue;
         if (slot.k === KIND.PHANTOM && !this.phantomVisible(state.wave, tick)) continue;
-        const pos = chickenPos(slot, state.wave, bal, map);
-        const d = (pos.x - fromX) ** 2 + (pos.y - fromY) ** 2;
-        if (d <= bestD) { bestD = d; best = { ...pos, kind: "chick", ref: slot }; }
+
+        // Inline position calculation to avoid {x, y} object allocation
+        const cx = origin.x + slot.slotCol * bal.slotSpacingXFixed;
+        const cy = origin.y + slot.slotRow * bal.slotSpacingYFixed + (isDive && slot.id === state.wave.diveChickenId ? curDiveOffset : 0);
+
+        const d = (cx - fromX) ** 2 + (cy - fromY) ** 2;
+        if (d <= bestD) { bestD = d; best = { x: cx, y: cy, kind: "chick", ref: slot }; }
       }
       if (state.boss && !hitBoss) {
         const d = (state.boss.x - fromX) ** 2 + (state.boss.y - fromY) ** 2;
@@ -563,6 +573,12 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     const meteorHit2 = bal.meteorHitRadiusFixed * bal.meteorHitRadiusFixed;
     const remaining: State["playerShots"] = [];
 
+    // Pre-calculate formation origin and phase for the whole tick
+    const phase = scaledPhase(state.wave.phaseTick, state.wave.speedPermille || 1000);
+    const origin = formationOrigin(state.wave.patternId, phase, bal, map);
+    const isDive = state.wave.patternId === PATTERN.DIVE;
+    const curDiveOffset = isDive ? diveOffset(phase, bal) : 0;
+
     for (const shot of state.playerShots) {
       shot.y += shot.vy ?? -bal.shotSpeedFixed;
       shot.x += shot.vx ?? 0;
@@ -573,14 +589,18 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
         if (slot.hp <= 0) continue; // already killed this tick
         if (slot.k === KIND.PHANTOM && !this.phantomVisible(state.wave, state.tick)) continue;
         if (slot.id === shot.lastHitId) continue; // pierced through already
-        const pos = chickenPos(slot, state.wave, bal, map);
-        const dx = pos.x - shot.x;
-        const dy = pos.y - shot.y;
+
+        // Inline position calculation to avoid {x, y} object allocation per shot/chicken
+        const cx = origin.x + slot.slotCol * bal.slotSpacingXFixed;
+        const cy = origin.y + slot.slotRow * bal.slotSpacingYFixed + (isDive && slot.id === state.wave.diveChickenId ? curDiveOffset : 0);
+
+        const dx = cx - shot.x;
+        const dy = cy - shot.y;
         if (dx * dx + dy * dy <= hit2) {
           slot.hp -= shot.dmg;
           if (slot.hp <= 0) {
             if (state.wave.diveChickenId === slot.id) state.wave.diveChickenId = -1;
-            this.onChickenKilled(state, shot.ownerId, pos.x, pos.y, slot.k, rng);
+            this.onChickenKilled(state, shot.ownerId, cx, cy, slot.k, rng);
           }
           if (this.pierceOrConsume(shot, slot.id)) { consumed = true; }
           break;
