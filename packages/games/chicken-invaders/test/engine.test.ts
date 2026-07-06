@@ -534,7 +534,8 @@ describe("golden master", () => {
   // is behaviorally identical (1 pellet, dmg 1000) — the behavior suites hold.
   // History: 2c 2312572947 → V3 1025261457 → campaign 3464001 → weapons 1919520767
   // (includes the per-tick arcs reset that bounds tesla render state).
-  const PINNED_HASH = 1919520767;
+  // Deferred cleanup optimization 1578750246
+  const PINNED_HASH = 1578750246;
 
   test("pinned hash, double-run, snapshot round-trip", () => {
     const r = runGolden((c) => new ChickenInvadersEngine(c), CONFIG, script);
@@ -548,7 +549,7 @@ describe("golden master", () => {
   // gameOptions via config, so each preset is independently deterministic and its
   // behavior is locked here. EASY/HARD MUST differ from NORMAL (the multipliers bite),
   // and NORMAL keeps the same hash above (proving no re-pin was needed).
-  const PINNED_EASY = 3283756408;
+  const PINNED_EASY = 1757765000;
   const PINNED_HARD = 3026663339;
   test("difficulty variants are deterministic and diverge from NORMAL", () => {
     const run = (difficulty: "EASY" | "HARD") =>

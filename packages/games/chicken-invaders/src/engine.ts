@@ -502,7 +502,6 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
         hitChickens.add(slot.id);
         slot.hp -= dmg;
         if (slot.hp <= 0) {
-          state.wave.chickens = state.wave.chickens.filter(c => c.id !== slot.id);
           if (state.wave.diveChickenId === slot.id) state.wave.diveChickenId = -1;
           this.onChickenKilled(state, me.playerId, best.x, best.y, slot.k, rng);
         }
@@ -520,7 +519,6 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
         if (meteor) {
           meteor.hp -= dmg;
           if (meteor.hp <= 0) {
-            state.meteors = state.meteors.filter(x => x.id !== m.id);
             me.score += bal.scoreTable.food;
           }
         }
@@ -572,6 +570,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
 
       let consumed = false;
       for (const slot of state.wave.chickens) {
+        if (slot.hp <= 0) continue; // already killed this tick
         if (slot.k === KIND.PHANTOM && !this.phantomVisible(state.wave, state.tick)) continue;
         if (slot.id === shot.lastHitId) continue; // pierced through already
         const pos = chickenPos(slot, state.wave, bal, map);
@@ -580,7 +579,6 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
         if (dx * dx + dy * dy <= hit2) {
           slot.hp -= shot.dmg;
           if (slot.hp <= 0) {
-            state.wave.chickens = state.wave.chickens.filter(c => c.id !== slot.id);
             if (state.wave.diveChickenId === slot.id) state.wave.diveChickenId = -1;
             this.onChickenKilled(state, shot.ownerId, pos.x, pos.y, slot.k, rng);
           }
@@ -590,13 +588,13 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
       }
       if (!consumed) {
         for (const m of state.meteors) {
+          if (m.hp <= 0) continue; // already killed this tick
           if (m.id === shot.lastHitId) continue;
           const dx = m.x - shot.x;
           const dy = m.y - shot.y;
           if (dx * dx + dy * dy <= meteorHit2) {
             m.hp -= shot.dmg;
             if (m.hp <= 0) {
-              state.meteors = state.meteors.filter(x => x.id !== m.id);
               const killer = state.players.find(p => p.playerId === shot.ownerId);
               if (killer) killer.score += bal.scoreTable.food;
               this.rollDrop(state, m.x, m.y, bal.meteorDropRatesPermille, rng);
@@ -610,6 +608,11 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
       if (!consumed) remaining.push(shot);
     }
     state.playerShots = remaining;
+
+    // Deferred cleanup (O(n) instead of O(n*m))
+    // ⚡ Bolt: removed per-hit filtering to save GC allocation in the hot path.
+    state.wave.chickens = state.wave.chickens.filter(c => c.hp > 0);
+    state.meteors = state.meteors.filter(m => m.hp > 0);
   }
 
   /** Boss segment collision (ROADMAP 4B-6): a shot only lands on a segment that
