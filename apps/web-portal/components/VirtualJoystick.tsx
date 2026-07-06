@@ -19,7 +19,7 @@ export function VirtualJoystick({
   onChange,
 }: {
   mode: NonNullable<TouchControls["joystick"]>["mode"];
-  side?: "left" | "right";
+  side?: "left" | "right" | "center";
   onChange: (ev: JoystickEvent) => void;
 }) {
   const quantizer = useRef(new JoystickQuantizer({ mode }));
@@ -77,7 +77,9 @@ export function VirtualJoystick({
       style={{
         position: "fixed",
         bottom: "max(16px, env(safe-area-inset-bottom))",
-        [side]: "16px",
+        ...(side === "center"
+          ? { left: "50%", transform: "translateX(-50%)" }
+          : { [side]: "16px" }),
         width: BASE_PX,
         height: BASE_PX,
         borderRadius: "50%",

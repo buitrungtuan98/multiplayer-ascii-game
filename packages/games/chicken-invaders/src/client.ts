@@ -388,7 +388,7 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
   touchControls: {
     // One analog-feel joystick drives movement; touching it auto-fires (mapJoystick
     // bundles SET_AUTOFIRE). The only button is the missile — no BẮN button.
-    joystick: { mode: "horizontal", side: "left" },
+    joystick: { mode: "horizontal", side: "center" },
     buttons: [{ label: "TÊN LỬA", key: "m" }],
   },
 
@@ -623,6 +623,8 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
     const me = target.players.find(p => p.playerId === localPlayerId);
     ctx2d.fillStyle = "#33FF33";
     ctx2d.font = `${hud(14)}px "JetBrains Mono"`;
+
+    // Top Left: Score & Wave Info
     const grace = target.wave.graceUntilTick > 0
       ? `  MÀN MỚI SAU ${Math.max(0, Math.ceil((target.wave.graceUntilTick - target.tick) / manifest.config.tickRateHz))}s`
       : "";
@@ -630,44 +632,67 @@ export const chickenInvadersClient: ClientGameModule<ChickenInvadersStateV3, Inp
       ? (target.boss.kind === "MAIN" ? " — TRÙM CHÍNH" : " — TRÙM NHỎ")
       : target.wave.mode === "BONUS_METEOR" ? " — THIÊN THẠCH"
       : target.wave.mode === "BONUS_GIFT" ? " — MƯA QUÀ" : "";
-    ctx2d.fillText(`MÀN ${target.wave.index}/${BAL.campaignLevels}${modeTag}${grace}`, 20, hud(14) + 8);
+
+    const margin = 20;
+    let scoreDisplay = "";
     if (me) {
-      const line2 = hud(14) + hud(11) + 12;
+      scoreDisplay = `ĐIỂM: ${me.score}`;
+      ctx2d.fillText(scoreDisplay, margin, margin + hud(14));
       ctx2d.font = `${hud(11)}px "JetBrains Mono"`;
+      ctx2d.fillText(`MÀN ${target.wave.index}/${BAL.campaignLevels}${modeTag}${grace}`, margin, margin + hud(14) + hud(11) + 8);
+    } else {
+      ctx2d.fillText(`MÀN ${target.wave.index}/${BAL.campaignLevels}${modeTag}${grace}`, margin, margin + hud(14));
+    }
+
+    if (me) {
+      // Bottom Left: Lives, Missiles, Weapon
+      const bottomY = ctx2d.canvas.height - margin;
+      ctx2d.font = `${hud(14)}px "JetBrains Mono"`;
+      ctx2d.fillStyle = "#33FF33";
       const shield = me.shieldUntil > target.tick
         ? `  KHIÊN ${Math.ceil((me.shieldUntil - target.tick) / manifest.config.tickRateHz)}s` : "";
-      ctx2d.fillText(
-        `ĐIỂM ${me.score}  MẠNG ${"♥".repeat(Math.max(0, me.lives))}  ${me.weaponType} C${me.weaponLevel}  TÊN LỬA ${me.missiles}${shield}`,
-        20, line2,
-      );
-      // Ghost-race pace readout (4B++): the record's score at this moment, top-right,
-      // green ▲ when you're ahead, purple ▼ when behind. Shown whenever a ghost exists.
-      if (rc.ghost) {
-        const ahead = me.score >= rc.ghost.score;
-        ctx2d.font = `${hud(11)}px "JetBrains Mono"`;
-        ctx2d.fillStyle = ahead ? "#33FF33" : "#AA88FF";
-        ctx2d.textAlign = "right";
-        ctx2d.fillText(`KỶ LỤC ${rc.ghost.score} ${ahead ? "▲" : "▼"}`, ctx2d.canvas.width - 20, hud(14) + 8);
-        ctx2d.textAlign = "left";
-      }
-      // Overheat gauge (green→yellow→red; flashes while locked). Inert until 4B-7.
+      const stats = `MẠNG: ${"♥".repeat(Math.max(0, me.lives))}  TÊN LỬA: ${me.missiles}  ${me.weaponType} C${me.weaponLevel}${shield}`;
+      ctx2d.fillText(stats, margin, bottomY);
+
+      // Bottom Right: Overheat Gauge & Combo
       const locked = me.overheatUntil > target.tick;
       const heat = Math.max(0, Math.min(1000, me.heat)) / 1000;
-      const barW = 120, barX = 20, barY = line2 + 8;
+      const barW = 120, barH = 8;
+      const heatStr = locked ? "QUÁ NHIỆT!" : "NHIỆT:";
+      ctx2d.font = `${hud(12)}px "JetBrains Mono"`;
+      const heatStrW = ctx2d.measureText(heatStr).width;
+
+      const barX = ctx2d.canvas.width - margin - barW;
+      const barY = bottomY - barH + 1;
+      const heatTextX = barX - heatStrW - 10;
+
+      ctx2d.fillStyle = "#33FF33";
+      ctx2d.fillText(heatStr, heatTextX, bottomY);
+
       ctx2d.fillStyle = "#333";
-      ctx2d.fillRect(barX, barY, barW, 6);
+      ctx2d.fillRect(barX, barY, barW, barH);
       ctx2d.fillStyle = locked
         ? (Math.floor(timeMs / 150) % 2 === 0 ? "#FF3333" : "#661111")
         : heat > 0.66 ? "#FF9933" : heat > 0.33 ? "#FFFF33" : "#33FF66";
-      ctx2d.fillRect(barX, barY, Math.floor(barW * (locked ? 1 : heat)), 6);
-      ctx2d.fillStyle = "#00AA00";
-      ctx2d.font = `${hud(9)}px "JetBrains Mono"`;
-      ctx2d.fillText(locked ? "QUÁ NHIỆT!" : "NHIỆT", barX + barW + 6, barY + 6);
-      // Combo / style meter (cosmetic — the authoritative score is server-side).
+      ctx2d.fillRect(barX, barY, Math.floor(barW * (locked ? 1 : heat)), barH);
+
+      // Combo (above heat gauge)
       if (fx.combo >= 2) {
         ctx2d.fillStyle = fx.combo >= 8 ? "#FF66FF" : fx.combo >= 4 ? "#FF9933" : "#FFEE66";
         ctx2d.font = `bold ${hud(16)}px "JetBrains Mono"`;
-        ctx2d.fillText(`COMBO x${fx.combo}`, 20, barY + hud(16) + 8);
+        ctx2d.textAlign = "right";
+        ctx2d.fillText(`COMBO x${fx.combo}`, ctx2d.canvas.width - margin, bottomY - hud(16) - 16);
+        ctx2d.textAlign = "left";
+      }
+
+      // Top Right: Ghost-race pace readout
+      if (rc.ghost) {
+        const ahead = me.score >= rc.ghost.score;
+        ctx2d.font = `${hud(12)}px "JetBrains Mono"`;
+        ctx2d.fillStyle = ahead ? "#33FF33" : "#AA88FF";
+        ctx2d.textAlign = "right";
+        ctx2d.fillText(`KỶ LỤC: ${rc.ghost.score} ${ahead ? "▲" : "▼"}`, ctx2d.canvas.width - margin, margin + hud(12));
+        ctx2d.textAlign = "left";
       }
     }
 

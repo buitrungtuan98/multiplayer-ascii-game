@@ -75,7 +75,7 @@ export interface TouchControls {
      *  · analog → 100-permille steps. */
     mode: 'horizontal' | 'octant' | 'analog';
     /** Thumb anchor corner; default 'left'. */
-    side?: 'left' | 'right';
+    side?: 'left' | 'right' | 'center';
   };
   buttons?: {
     label: string;
