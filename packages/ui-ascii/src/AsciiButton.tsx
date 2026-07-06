@@ -7,6 +7,7 @@ export interface AsciiButtonProps {
   disabled?: boolean;
   variant?: 'primary' | 'secondary' | 'alert' | 'ghost';
   style?: React.CSSProperties;
+  ariaLabel?: string;
 }
 
 export const AsciiButton: React.FC<AsciiButtonProps> = ({
@@ -15,7 +16,8 @@ export const AsciiButton: React.FC<AsciiButtonProps> = ({
   className = '',
   disabled = false,
   variant = 'primary',
-  style
+  style,
+  ariaLabel
 }) => {
 
   let variantClasses = '';
@@ -39,6 +41,7 @@ export const AsciiButton: React.FC<AsciiButtonProps> = ({
       onClick={onClick}
       disabled={disabled}
       style={style}
+      aria-label={ariaLabel}
       className={`px-4 py-1 text-sm font-bold flex items-center justify-center transition-all ${disabled ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer'} ${variantClasses} ${className}`}
     >
       {children}
