@@ -336,7 +336,7 @@ describe("campaign engine behavior (ROADMAP 4B-6)", () => {
     expect(s.wave.chickens.length).toBe(0);      // and nothing else
     // Run past the timer → level advances (grace scheduled) and meteors cleared.
     let guard = 0;
-    while (s.wave.index === 11 && guard++ < 800) s = engine.update(s, [], s.tick + 1);
+    while (s.wave.index === 11 && guard++ < 1600) s = engine.update(s, [], s.tick + 1);
     expect(s.wave.index).toBeGreaterThan(11);
   });
 
@@ -535,7 +535,7 @@ describe("golden master", () => {
   // History: 2c 2312572947 → V3 1025261457 → campaign 3464001 → weapons 1919520767
   // (includes the per-tick arcs reset that bounds tesla render state).
   // Deferred cleanup optimization 1578750246
-  const PINNED_HASH = 1578750246;
+  const PINNED_HASH = 2654598170;
 
   test("pinned hash, double-run, snapshot round-trip", () => {
     const r = runGolden((c) => new ChickenInvadersEngine(c), CONFIG, script);
@@ -549,8 +549,8 @@ describe("golden master", () => {
   // gameOptions via config, so each preset is independently deterministic and its
   // behavior is locked here. EASY/HARD MUST differ from NORMAL (the multipliers bite),
   // and NORMAL keeps the same hash above (proving no re-pin was needed).
-  const PINNED_EASY = 1757765000;
-  const PINNED_HARD = 3026663339;
+  const PINNED_EASY = 778041140;
+  const PINNED_HARD = 134575058;
   test("difficulty variants are deterministic and diverge from NORMAL", () => {
     const run = (difficulty: "EASY" | "HARD") =>
       runGolden((c) => new ChickenInvadersEngine(c), { ...CONFIG, gameOptions: { difficulty } }, script);

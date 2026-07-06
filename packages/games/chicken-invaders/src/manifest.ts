@@ -8,17 +8,17 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
     gameId: "chicken-invaders",
     gameTitle: "ASCII Shooter",
     gameType: "LOCKSTEP_REALTIME",
-    tickRateHz: 30,
+    tickRateHz: 60,
     maxPlayers: 4,
     minPlayersToStart: 1,
     maxRoomsAllowed: 500,
     mapDimensions: { x: 80000, y: 50000 }, // 80×50 cells (design §1)
     balance: {
-      shipSpeedFixed: 1500,
+      shipSpeedFixed: 750,
       shipYFixed: 46000,
       shipHitRadiusFixed: 2500,
-      fireCooldownTicks: [8, 7, 6, 5],
-      shotSpeedFixed: 2500,
+      fireCooldownTicks: [16, 14, 12, 10],
+      shotSpeedFixed: 1250,
       shotDamage: 1000,
       shotHitRadiusFixed: 3000,
       chickenBaseHp: 2000,
@@ -28,28 +28,28 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
       slotSpacingXFixed: 8000,
       slotSpacingYFixed: 5000,
       swayAmplitudeFixed: 8000,
-      swayPeriodTicks: 240,
-      descentPerTickFixed: 20,
+      swayPeriodTicks: 480,
+      descentPerTickFixed: 10,
       descentMaxFixed: 12000,
       wheelRadiusFixed: 6000,
-      wheelPeriodTicks: 360,
-      divePeriodTicks: 150,
+      wheelPeriodTicks: 720,
+      divePeriodTicks: 300,
       diveDepthFixed: 25000,
-      eggFallSpeedFixed: 800,
+      eggFallSpeedFixed: 400,
       dropRatesPermille: { gift: 120, food: 300, missile: 40 },
-      dropFallSpeedFixed: 600,
+      dropFallSpeedFixed: 300,
       dropPickupRadiusFixed: 3000,
       missileDamage: 10000,
       bossYFixed: 12000,
       bossHitRadiusFixed: 6000,
-      shieldTicks: 120,       // 4 s invulnerability (guns stay hot)
+      shieldTicks: 240,       // 4 s invulnerability (guns stay hot)
       foodPerMissile: 12,     // every 12 food → +1 missile
       foodPerLife: 40,        // every 40 food → +1 life
       livesMax: 6,
       missilesMax: 5,
       livesStart: 3,
-      respawnTicks: 60,
-      waveGraceTicks: 90,
+      respawnTicks: 120,
+      waveGraceTicks: 180,
       scoreTable: { chicken: 100, boss: 5000, food: 50, miniBoss: 2000 },
 
       // Campaign difficulty curves (apply the product formulas exactly).
@@ -57,9 +57,9 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
       hpCurve: { linPermille: 150, quadPermille: 2 },     // 1 + 0.15ΔL + 0.002ΔL²
       speedCurve: { linPermille: 30, capPermille: 2500 }, // 1 + 0.03ΔL, cap ×2.5
       rateCurve: { linPermille: 20 },                     // /(1 + 0.02ΔL) ≈ ×(1+0.02ΔL) fire density
-      minEnemyFireCooldownTicks: 15,                      // 0.5 s at 30 Hz (boss floor)
-      eggRateMicroBase: 3000,                             // 3‰ per chicken per tick
-      eggRateMicroCap: 15000,
+      minEnemyFireCooldownTicks: 30,                      // 0.5 s at 60 Hz (boss floor)
+      eggRateMicroBase: 1500,                             // 1.5‰ per chicken per tick
+      eggRateMicroCap: 7500,
       eggFallLevelCouplingPermille: 500,                  // eggs speed up at half the enemy rate
       coopHpPerExtraPlayerPermille: 350,                  // +35% enemy hp per extra living player
 
@@ -69,28 +69,28 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
         { hpPermille: 500, firePermille: 1200, score: 80 },                            // 1 SWARM
         { hpPermille: 3000, firePermille: 500, score: 250 },                           // 2 TANK
         { hpPermille: 800, firePermille: 800, score: 150 },                            // 3 DIVER
-        { hpPermille: 1200, firePermille: 1400, score: 200, aimedVxMaxFixed: 900 },    // 4 SHOOTER
+        { hpPermille: 1200, firePermille: 1400, score: 200, aimedVxMaxFixed: 450 },    // 4 SHOOTER
         { hpPermille: 900, firePermille: 1000, score: 180 },                           // 5 PHANTOM
       ],
       kindIntroLevels: { swarm: 3, tank: 4, diver: 7, shooter: 13, phantom: 21 },
       kindRampDivisors: { swarm: 5, tank: 6, diver: 7, shooter: 8, phantom: 10 },
-      phantomVisibleTicks: 60,
-      phantomHiddenTicks: 30,
+      phantomVisibleTicks: 120,
+      phantomHiddenTicks: 60,
 
       // Segmented ASCII bosses.
       miniBossEveryNLevels: 5,
       mainBossEveryNLevels: 10,
       miniBossHpMultPermille: 5000,
       mainBossHpMultPermille: 15000,
-      miniBossFireBaseTicks: 36,
-      mainBossFireBaseTicks: 45,
+      miniBossFireBaseTicks: 72,
+      mainBossFireBaseTicks: 90,
       mainBossBurstSize: 3,
-      mainBossBurstGapTicks: 4,
+      mainBossBurstGapTicks: 8,
       mainBossEnrageCooldownPermille: 750,
       mainBossEnrageSpeedPermille: 1250,
       mainBossSpreadCount: 7,
-      mainBossSpreadVxStepFixed: 600,
-      bossAimedVxMaxFixed: 1200,
+      mainBossSpreadVxStepFixed: 300,
+      bossAimedVxMaxFixed: 600,
       miniBossEscortRows: 1,
       bossSegCols: 7,
       bossSegRows: 3,
@@ -103,37 +103,37 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
       // auto-aim comfort). heatPerShot is per volley in permille of the 1000 gauge.
       weapons: {
         BLASTER: {
-          damage: [1000, 1000, 1000, 1000], cooldown: [8, 7, 6, 5],
+          damage: [1000, 1000, 1000, 1000], cooldown: [16, 14, 12, 10],
           heatPerShot: [60, 60, 70, 70], pellets: [1, 2, 3, 5], offsetStepFixed: 1200,
         },
         SPREAD: {
-          damage: [650, 650, 700, 700], cooldown: [8, 7, 6, 5],
-          heatPerShot: [90, 90, 100, 100], pellets: [3, 4, 5, 6], vxStepFixed: 700,
+          damage: [650, 650, 700, 700], cooldown: [16, 14, 12, 10],
+          heatPerShot: [90, 90, 100, 100], pellets: [3, 4, 5, 6], vxStepFixed: 350,
         },
         LASER: {
-          damage: [1300, 1800, 2400, 3000], cooldown: [7, 7, 6, 6],
-          heatPerShot: [120, 120, 130, 130], pierce: [2, 2, 3, 4], vyFixed: 5000,
+          damage: [1300, 1800, 2400, 3000], cooldown: [14, 14, 12, 12],
+          heatPerShot: [120, 120, 130, 130], pierce: [2, 2, 3, 4], vyFixed: 2500,
         },
         TESLA: {
-          damage: [1000, 1050, 1100, 1200], cooldown: [8, 8, 7, 7],
+          damage: [1000, 1050, 1100, 1200], cooldown: [16, 16, 14, 14],
           // Range covers the full vertical span (ship y≈46k → formations y≈8k) so
           // the auto-aim actually reaches fresh formations, not just descended ones.
           heatPerShot: [80, 80, 90, 90], chain: [1, 2, 3, 4], rangeFixed: 40000, chainRadiusFixed: 14000,
         },
       },
-      heatCoolPerTick: 12,                    // full gauge bleeds off in ~2.8 s
-      overheatLockTicks: 75,                  // 2.5 s lockout when the gun overheats
+      heatCoolPerTick: 6,                     // full gauge bleeds off in ~2.8 s
+      overheatLockTicks: 150,                 // 2.5 s lockout when the gun overheats
       playerDamageLevelPermillePerLevel: 12,  // +1.2 % damage per level (curve knob)
 
       // Bonus rounds.
-      bonusDurationTicks: 600,          // 20 s
-      meteorSpawnBaseTicks: 45,
+      bonusDurationTicks: 1200,         // 20 s
+      meteorSpawnBaseTicks: 90,
       meteorHpPermille: 1500,
-      meteorFallSpeedFixed: 1100,
+      meteorFallSpeedFixed: 550,
       meteorHitRadiusFixed: 3000,
-      meteorVxJitterFixed: 400,
+      meteorVxJitterFixed: 200,
       meteorDropRatesPermille: { gift: 40, food: 700, missile: 0 },
-      giftRainPeriodTicks: 20,
+      giftRainPeriodTicks: 40,
       giftRainRatesPermille: { gift: 350, food: 450, missile: 100, shield: 100 },
     },
     botSupport: {
@@ -142,22 +142,22 @@ export const manifest: GameManifest<ChickenInvadersBalance> = {
       // shrinks, cadence quickens. Tier ≥ 2 also spends missiles under pressure.
       profiles: {
         EASY: {
-          reactionDelayTicks: 15, actionsPerSecondFixed: 2000, mistakeRatePermille: 300,
+          reactionDelayTicks: 30, actionsPerSecondFixed: 2000, mistakeRatePermille: 300,
           aimJitterFixed: 4000, strategyTier: 0, lookaheadDepth: 0,
           thinkDelayTicksMin: 0, thinkDelayTicksMax: 0,
         },
         MEDIUM: {
-          reactionDelayTicks: 8, actionsPerSecondFixed: 4000, mistakeRatePermille: 150,
+          reactionDelayTicks: 16, actionsPerSecondFixed: 4000, mistakeRatePermille: 150,
           aimJitterFixed: 2000, strategyTier: 1, lookaheadDepth: 0,
           thinkDelayTicksMin: 0, thinkDelayTicksMax: 0,
         },
         HARD: {
-          reactionDelayTicks: 4, actionsPerSecondFixed: 6000, mistakeRatePermille: 50,
+          reactionDelayTicks: 8, actionsPerSecondFixed: 6000, mistakeRatePermille: 50,
           aimJitterFixed: 1000, strategyTier: 2, lookaheadDepth: 0,
           thinkDelayTicksMin: 0, thinkDelayTicksMax: 0,
         },
         INSANE: {
-          reactionDelayTicks: 2, actionsPerSecondFixed: 8000, mistakeRatePermille: 0,
+          reactionDelayTicks: 4, actionsPerSecondFixed: 8000, mistakeRatePermille: 0,
           aimJitterFixed: 250, strategyTier: 3, lookaheadDepth: 0,
           thinkDelayTicksMin: 0, thinkDelayTicksMax: 0,
         },
