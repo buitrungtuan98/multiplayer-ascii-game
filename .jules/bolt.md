@@ -1,7 +1,3 @@
-## 2024-11-20 - Array.filter inside Hot-Path loops (O(n*m) bottleneck)
-**Learning:** In realtime multiplayer engines running at high tick rates (e.g., 30Hz), using `Array.filter` inside a collision loop where elements are removed one by one creates a hidden O(n*m) complexity and triggers massive Garbage Collection (GC) pressure. For instance, when a bullet hits multiple targets or a weapon like "TESLA" chains damage across many enemies, recreating the enemies array for every single kill within the same tick creates N new array allocations (where N is the number of hits).
-**Action:** Use "deferred cleanup" logic instead. When processing damage inside a loop, simply reduce the HP (`slot.hp -= dmg`) and guard against dead entities processing further (`if (hp <= 0) continue;`). At the very end of the tick cycle/loop, do a single sweep (`array = array.filter(e => e.hp > 0)`). This brings the complexity down to O(n) and generates exactly 1 new array allocation per tick, which is significantly better for server-side game loops.
-
-## 2024-05-18 - Inline GC optimization for lockstep engine
-**Learning:** Returning small object literals (e.g. `{x, y}`) from helper functions like `chickenPos` inside O(N*M) collision loops (shots vs chickens) triggers massive GC spikes (thousands of objects per tick) in a lockstep architecture, causing stutter.
-**Action:** Lift static parts of the object calculation (e.g. `formationOrigin`) out of the inner loop and calculate entity positions inline using primitive arithmetic inside the loop body, avoiding object allocation entirely.
+## 2026-07-06 - ⚡ Bolt: Upgrade to 60Hz tick rate
+**Learning:** Upgrading tick rate requires proportionally scaling all tick-based physics variables, but also scaling any magic/hardcoded values in test files, including golden hashes that capture state representations which completely change when tick logic is shifted.
+**Action:** When increasing tick rate, halve per-tick velocities and double frame-based durations to preserve real-time logic scaling. Also recalculate and save exact golden test snapshots (hashes) when deterministic properties scale.

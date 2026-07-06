@@ -23,16 +23,16 @@ describe("campaign curves (ROADMAP 4B-6 — exact product formulas)", () => {
     expect(speedMult(100, BAL)).toBe(2500);
   });
 
-  test("fire-rate multiplier 1 + 0.02ΔL; boss cooldown floors at 0.5 s (15 ticks)", () => {
+  test("fire-rate multiplier 1 + 0.02ΔL; boss cooldown floors at 0.5 s (30 ticks at 60Hz)", () => {
     expect(rateMult(1, BAL)).toBe(1000);
     expect(rateMult(100, BAL)).toBe(2980);
-    expect(bossCooldown(1, BAL.mainBossFireBaseTicks, BAL)).toBe(45);
-    expect(bossCooldown(50, BAL.mainBossFireBaseTicks, BAL)).toBe(22);
-    expect(bossCooldown(100, BAL.mainBossFireBaseTicks, BAL)).toBe(15); // floor binds
+    expect(bossCooldown(1, BAL.mainBossFireBaseTicks, BAL)).toBe(90);
+    expect(bossCooldown(50, BAL.mainBossFireBaseTicks, BAL)).toBe(45);
+    expect(bossCooldown(100, BAL.mainBossFireBaseTicks, BAL)).toBe(30); // floor binds
   });
 
   test("egg micro-rate scales with level and is capped", () => {
-    expect(eggRateMicro(1, KIND.GRUNT, BAL)).toBe(3000);
+    expect(eggRateMicro(1, KIND.GRUNT, BAL)).toBe(1500);
     expect(eggRateMicro(100, KIND.GRUNT, BAL)).toBeGreaterThan(eggRateMicro(1, KIND.GRUNT, BAL));
     expect(eggRateMicro(100, KIND.GRUNT, BAL)).toBeLessThanOrEqual(BAL.eggRateMicroCap);
     // SWARM fires more often than a TANK.

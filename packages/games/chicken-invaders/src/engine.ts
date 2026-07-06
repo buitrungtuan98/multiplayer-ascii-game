@@ -404,7 +404,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
   /** Bonus meteor spawns on a scaled cadence at random columns. */
   private stepMeteorSpawns(state: State, tick: number, rng: PRNG): void {
     const bal = this.balance;
-    const period = Math.max(12, Math.floor((bal.meteorSpawnBaseTicks * 1000) / speedMult(state.wave.index, bal)));
+    const period = Math.max(24, Math.floor((bal.meteorSpawnBaseTicks * 1000) / speedMult(state.wave.index, bal)));
     if (crossedPeriod(state.wave.phaseTick, 1000, period)) {
       const hp = mulPermille(levelBaseHp(state.wave.index, bal), bal.meteorHpPermille);
       state.meteors.push({
@@ -850,7 +850,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
         kind: mode === "MAIN_BOSS" ? "MAIN" : "MINI",
         hp, maxHp: hp,
         x: Math.floor(this.map.x / 2), y: bal.bossYFixed, phase: 0,
-        speedPermille: speed, nextFireTick: tick + 30, burstLeft: bal.mainBossBurstSize,
+        speedPermille: speed, nextFireTick: tick + 60, burstLeft: bal.mainBossBurstSize,
         segSeed: hash32(this.config.seed, index),
       };
       // Mini-bosses bring a grunt escort row so the beat isn't an empty duel.

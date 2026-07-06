@@ -32,7 +32,7 @@ describe("chicken invaders wingman bot", () => {
     const me = state.players[0];
     state.eggs.push({ id: 1, x: me.x + 1000, y: BAL.shipYFixed - 5000 }); // dead ahead
     const bot = createChickenBot(seat, "INSANE", CONFIG);
-    const out = bot.onTick!(state, 2, PRNG.fromState(7)); // INSANE cadence = 2
+    const out = bot.onTick!(state, 4, PRNG.fromState(7)); // INSANE cadence = 4 (scaled to 60Hz)
     expect(out).toEqual([{ type: "MOVE", playerId: "b0", dx: -1 }]); // flees left
   });
 
@@ -44,7 +44,7 @@ describe("chicken invaders wingman bot", () => {
     const bot = createChickenBot(seat, "INSANE", CONFIG);
     // Align: read the derived position through the same helper the bot uses.
     me.x = chickenPos(state.wave.chickens[0], state.wave, BAL, CONFIG.mapDimensions!).x;
-    const out = bot.onTick!(state, 2, PRNG.fromState(7));
+    const out = bot.onTick!(state, 4, PRNG.fromState(7));
     expect(out.some(i => i.type === "FIRE")).toBe(true);
   });
 
@@ -57,7 +57,7 @@ describe("chicken invaders wingman bot", () => {
     const vx = Math.floor((me.x - 20000) / ticks); // aimed straight at us
     state.eggs.push({ id: 1, x: 20000, y: 20000, vx });
     const bot = createChickenBot(seat, "INSANE", CONFIG);
-    const out = bot.onTick!(state, 2, PRNG.fromState(7));
+    const out = bot.onTick!(state, 4, PRNG.fromState(7));
     expect(out.some(i => i.type === "MOVE")).toBe(true); // it reacts to the projected threat
   });
 
@@ -69,7 +69,7 @@ describe("chicken invaders wingman bot", () => {
     state.wave.chickens = [{ id: 1, slotCol: 0, slotRow: 0, hp: 2000, k: 0 }];
     state.eggs.push({ id: 1, x: me.x, y: BAL.shipYFixed - 3000 }); // right on top
     const bot = createChickenBot(seat, "INSANE", CONFIG);
-    const out = bot.onTick!(state, 2, PRNG.fromState(7));
+    const out = bot.onTick!(state, 4, PRNG.fromState(7));
     // Not fleeing the egg — either firing or moving toward the chicken.
     expect(out.length).toBeGreaterThan(0);
   });
