@@ -390,7 +390,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
       // canvas. The canvas is absolutely positioned inside, so measuring the box's
       // own content size would feed back and oscillate (flex min-content trap).
       const top = box.getBoundingClientRect().top;
-      const reserve = touchUi ? 96 : 8; // touch: room for the fixed joystick/buttons
+      const reserve = 8; // UX: no more 96px black bar for joystick, let the game fill the screen
       const boxW = Math.max(2, window.innerWidth - 16) - 6; // 16 = page padding, 6 = border ring
       const boxH = Math.max(2, window.innerHeight - top - reserve) - 6;
       if (boxW < 2 || boxH < 2) return;
@@ -645,7 +645,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
           {phase === 'CONNECTING' && 'ĐANG KẾT NỐI...'}
           {phase === 'LOBBY' && 'PHÒNG CHỜ — ĐỢI CHỦ PHÒNG BẮT ĐẦU'}
           {phase === 'STARTING' && 'CHUẨN BỊ...'}
-          {phase === 'PLAYING' && `ĐANG TRẬN — ROOM ${roomCode}`}
+          {phase === 'PLAYING' && `ĐANG TRONG TRẬN — ROOM ${roomCode}`}
           {phase === 'FINISHED' && 'TRẬN KẾT THÚC'}
           {phase === 'ERROR' && `LỖI: ${error || 'MẤT KẾT NỐI'}`}
         </span>
@@ -764,14 +764,13 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
           leaving sprites/background invisible). Non-responsive games collapse both
           wrappers with `display:contents`, preserving the legacy border→canvas layout.
           Responsive: flex-1 gives the leftover viewport height (its top offset is what
-          applySize measures); the absolute inner centers the canvas; on touch,
-          `bottom` reserves a band so the fixed joystick/buttons don't overlap. */}
+          applySize measures); the absolute inner centers the canvas. Touch mode no
+          longer reserves bottom space, maximizing the game field. */}
       <div ref={sizeBoxRef} className={responsive ? 'flex-1 min-h-0 self-stretch relative' : 'contents'}>
         <div
           className={responsive
-            ? `absolute inset-0 flex ${touchUi ? 'items-start' : 'items-center'} justify-center overflow-hidden`
+            ? `absolute inset-0 flex items-center justify-center overflow-hidden`
             : 'contents'}
-          style={responsive && touchUi ? { bottom: '6rem' } : undefined}
         >
           <div className={`border-2 border-[#33FF33] shadow-[0_0_20px_rgba(51,255,51,0.3)] inline-block${responsive ? '' : ' max-w-full'}`}>
             {canvasEl}
@@ -845,7 +844,7 @@ export default function GameShell({ roomCode }: { roomCode: string }) {
               <button
                 key={btn.key}
                 data-testid={`touch-btn-${btn.key === ' ' ? 'space' : btn.key}`}
-                className="min-w-[72px] h-16 border-2 border-[#33FF33] text-[#33FF33] font-bold px-3 bg-[rgba(0,20,0,0.35)] active:bg-[#002200]"
+                className="min-w-[72px] h-16 border-2 border-[#33FF33] text-[#33FF33] font-bold px-3 bg-[rgba(0,20,0,0.35)] transition-opacity opacity-40 active:opacity-90 active:bg-[#002200]"
                 onPointerDown={(e) => { e.preventDefault(); holdStart([btn.key], btn.holdRepeatMs); }}
                 onPointerUp={holdStop}
                 onPointerLeave={holdStop}
