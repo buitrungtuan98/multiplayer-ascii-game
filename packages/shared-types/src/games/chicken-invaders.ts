@@ -226,7 +226,7 @@ export interface ChickenMeteor {
   x: number;
   y: number;
   hp: number;
-  vx: number;
+  vx?: number;
 }
 
 export interface ChickenInvadersStateV3 extends BaseGameState {
