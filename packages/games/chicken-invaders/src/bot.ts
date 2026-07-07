@@ -77,7 +77,7 @@ export function createChickenBot(
       }
       for (const m of state.meteors) {
         if (m.y >= bal.shipYFixed || bal.shipYFixed - m.y >= THREAT_WINDOW_Y) continue;
-        const px = hazardX(m.x, m.vx, m.y, bal.meteorFallSpeedFixed);
+        const px = hazardX(m.x, m.vx ?? 0, m.y, bal.meteorFallSpeedFixed);
         const d = Math.abs(px - me.x);
         if (d < threatDist) { threatDist = d; threatX = px; }
       }

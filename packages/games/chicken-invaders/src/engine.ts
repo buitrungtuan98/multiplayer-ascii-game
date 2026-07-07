@@ -309,7 +309,8 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
       const egg: State["eggs"][number] = { id: state.nextEntityId++, x: pos.x, y: pos.y };
       const kind = bal.enemyKinds[slot.k];
       if (slot.k === KIND.SHOOTER && kind?.aimedVxMaxFixed) {
-        egg.vx = this.aimVx(state, pos.x, pos.y, fall, kind.aimedVxMaxFixed);
+        const vx = this.aimVx(state, pos.x, pos.y, fall, kind.aimedVxMaxFixed);
+        if (vx !== 0) egg.vx = vx;
       }
       state.eggs.push(egg);
     }
@@ -362,7 +363,8 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     const fromX = this.bossWeakX(boss); // eggs erupt from the weak point's column
     if (boss.kind === "MINI") {
       const egg: State["eggs"][number] = { id: state.nextEntityId++, x: fromX, y: boss.y };
-      egg.vx = this.aimVx(state, fromX, boss.y, eggFallSpeed(state.wave.index, bal), bal.bossAimedVxMaxFixed);
+      const vx = this.aimVx(state, fromX, boss.y, eggFallSpeed(state.wave.index, bal), bal.bossAimedVxMaxFixed);
+      if (vx !== 0) egg.vx = vx;
       state.eggs.push(egg);
       boss.nextFireTick = tick + this.bossReload(bal.miniBossFireBaseTicks, state.wave.index);
       return;
@@ -371,14 +373,18 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     if (enraged) {
       const half = Math.floor(bal.mainBossSpreadCount / 2);
       for (let i = -half; i <= half; i++) {
-        state.eggs.push({ id: state.nextEntityId++, x: fromX, y: boss.y, vx: i * bal.mainBossSpreadVxStepFixed });
+        const vx = i * bal.mainBossSpreadVxStepFixed;
+        const egg: State["eggs"][number] = { id: state.nextEntityId++, x: fromX, y: boss.y };
+        if (vx !== 0) egg.vx = vx;
+        state.eggs.push(egg);
       }
       const cd = Math.max(bal.minEnemyFireCooldownTicks,
         mulPermille(this.bossReload(bal.mainBossFireBaseTicks, state.wave.index), bal.mainBossEnrageCooldownPermille));
       boss.nextFireTick = tick + cd;
     } else {
       const egg: State["eggs"][number] = { id: state.nextEntityId++, x: fromX, y: boss.y };
-      egg.vx = this.aimVx(state, fromX, boss.y, eggFallSpeed(state.wave.index, bal), bal.bossAimedVxMaxFixed);
+      const vx = this.aimVx(state, fromX, boss.y, eggFallSpeed(state.wave.index, bal), bal.bossAimedVxMaxFixed);
+      if (vx !== 0) egg.vx = vx;
       state.eggs.push(egg);
       if (boss.burstLeft > 1) {
         boss.burstLeft--;
@@ -407,13 +413,15 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     const period = Math.max(24, Math.floor((bal.meteorSpawnBaseTicks * 1000) / speedMult(state.wave.index, bal)));
     if (crossedPeriod(state.wave.phaseTick, 1000, period)) {
       const hp = mulPermille(levelBaseHp(state.wave.index, bal), bal.meteorHpPermille);
-      state.meteors.push({
+      const vx = rng.rangeFixed(-bal.meteorVxJitterFixed, bal.meteorVxJitterFixed);
+      const meteor: State["meteors"][number] = {
         id: state.nextEntityId++,
         x: rng.rangeFixed(2000, this.map.x - 2000),
         y: 0,
         hp,
-        vx: rng.rangeFixed(-bal.meteorVxJitterFixed, bal.meteorVxJitterFixed),
-      });
+      };
+      if (vx !== 0) meteor.vx = vx;
+      state.meteors.push(meteor);
     }
   }
 
@@ -447,7 +455,9 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
       }
     } else if (me.weaponType === "SPREAD") {
       for (const vx of volleyOffsets(spec.pellets![lvl], spec.vxStepFixed!)) {
-        state.playerShots.push({ id: state.nextEntityId++, ownerId: me.playerId, x: me.x, y, dmg, vx });
+        const shot: State["playerShots"][number] = { id: state.nextEntityId++, ownerId: me.playerId, x: me.x, y, dmg };
+        if (vx !== 0) shot.vx = vx;
+        state.playerShots.push(shot);
       }
     } else if (me.weaponType === "LASER") {
       state.playerShots.push({
@@ -571,7 +581,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     const map = this.map;
     const hit2 = bal.shotHitRadiusFixed * bal.shotHitRadiusFixed;
     const meteorHit2 = bal.meteorHitRadiusFixed * bal.meteorHitRadiusFixed;
-    const remaining: State["playerShots"] = [];
+    let writeIdx = 0;
 
     // Pre-calculate formation origin and phase for the whole tick
     const phase = scaledPhase(state.wave.phaseTick, state.wave.speedPermille || 1000);
@@ -625,14 +635,23 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
         }
       }
       if (!consumed && state.boss) consumed = this.hitBoss(state, shot);
-      if (!consumed) remaining.push(shot);
+      if (!consumed) state.playerShots[writeIdx++] = shot;
     }
-    state.playerShots = remaining;
+    state.playerShots.length = writeIdx;
 
     // Deferred cleanup (O(n) instead of O(n*m))
     // ⚡ Bolt: removed per-hit filtering to save GC allocation in the hot path.
-    state.wave.chickens = state.wave.chickens.filter(c => c.hp > 0);
-    state.meteors = state.meteors.filter(m => m.hp > 0);
+    let cw = 0;
+    for (let i = 0; i < state.wave.chickens.length; i++) {
+      if (state.wave.chickens[i].hp > 0) state.wave.chickens[cw++] = state.wave.chickens[i];
+    }
+    state.wave.chickens.length = cw;
+
+    let mw = 0;
+    for (let i = 0; i < state.meteors.length; i++) {
+      if (state.meteors[i].hp > 0) state.meteors[mw++] = state.meteors[i];
+    }
+    state.meteors.length = mw;
   }
 
   /** Boss segment collision (ROADMAP 4B-6): a shot only lands on a segment that
@@ -713,10 +732,10 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     const bal = this.balance;
     const map = this.map;
     const hit2 = bal.shipHitRadiusFixed * bal.shipHitRadiusFixed;
-    const remaining: State["meteors"] = [];
+    let writeIdx = 0;
     for (const m of state.meteors) {
       m.y += bal.meteorFallSpeedFixed;
-      m.x = Math.max(0, Math.min(map.x, m.x + m.vx));
+      m.x = Math.max(0, Math.min(map.x, m.x + (m.vx ?? 0)));
       if (m.y > map.y) continue;
       let hit = false;
       for (const p of state.players) {
@@ -725,9 +744,9 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
         const dy = bal.shipYFixed - m.y;
         if (dx * dx + dy * dy <= hit2) { hit = true; this.hurtPlayer(p, tick); break; }
       }
-      if (!hit) remaining.push(m);
+      if (!hit) state.meteors[writeIdx++] = m;
     }
-    state.meteors = remaining;
+    state.meteors.length = writeIdx;
   }
 
   /** A ship taking a hit: lose a life + a weapon level, gain respawn invuln, and
@@ -744,7 +763,7 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
     const bal = this.balance;
     const map = this.map;
     const hit2 = bal.shipHitRadiusFixed * bal.shipHitRadiusFixed;
-    const remaining: State["eggs"] = [];
+    let writeIdx = 0;
 
     for (const egg of state.eggs) {
       egg.y += bal.eggFallSpeedFixed;
@@ -763,16 +782,16 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
           break;
         }
       }
-      if (!smashed) remaining.push(egg);
+      if (!smashed) state.eggs[writeIdx++] = egg;
     }
-    state.eggs = remaining;
+    state.eggs.length = writeIdx;
   }
 
   private stepDrops(state: State, tick: number): void {
     const bal = this.balance;
     const map = this.map;
     const pick2 = bal.dropPickupRadiusFixed * bal.dropPickupRadiusFixed;
-    const remaining: State["drops"] = [];
+    let writeIdx = 0;
 
     for (const drop of state.drops) {
       drop.y += bal.dropFallSpeedFixed;
@@ -789,9 +808,9 @@ export class ChickenInvadersEngine extends BaseGameEngine<State, Input, Balance>
           break;
         }
       }
-      if (!caught) remaining.push(drop);
+      if (!caught) state.drops[writeIdx++] = drop;
     }
-    state.drops = remaining;
+    state.drops.length = writeIdx;
   }
 
   /** Pickup effects. GIFT weapon-type switch/level semantics land in 4B-7; here a
